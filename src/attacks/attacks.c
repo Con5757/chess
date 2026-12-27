@@ -4,7 +4,7 @@ static BitBoard pawnAttackTable[2][64];
 static BitBoard knightAttackTable[64];
 static BitBoard kingAttackTable[64];
 
-static bool initalized = false;
+static bool initialized = false;
 
 static const int bishopDir[4][2] = {
     {1, 1},
@@ -15,7 +15,7 @@ static const int bishopDir[4][2] = {
 static const int rookDir[4][2] = {{1, 0}, {-1, 0}, {0, 1}, {0, -1}};
 
 void attacksInit(void) {
-  if (initalized)
+  if (initialized)
     return;
 
   static const int knightOffsets[8][2] = {{1, 2},   {2, 1},   {2, -1}, {1, -2},
