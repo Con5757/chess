@@ -24,12 +24,14 @@ add_library(chessEngine STATIC
     src/core/position.c
     src/core/move.c
     src/attacks/attacks.c
+    src/movegen/movegen.c
 )
 
 target_include_directories(chessEngine
     PUBLIC
         "${CMAKE_CURRENT_SOURCE_DIR}/src/core"
         "${CMAKE_CURRENT_SOURCE_DIR}/src/attacks"
+        "${CMAKE_CURRENT_SOURCE_DIR}/src/movegen"
 )
 
 enable_project_warnings(chessEngine)
@@ -44,7 +46,6 @@ if(BUILD_TESTING)
 
     target_link_libraries(positionTests PRIVATE chessEngine)
     enable_project_warnings(positionTests)
-
     add_test(NAME positionTests COMMAND positionTests)
 
 
@@ -54,7 +55,6 @@ if(BUILD_TESTING)
 
     target_link_libraries(attackTests PRIVATE chessEngine)
     enable_project_warnings(attackTests)
-
     add_test(NAME attackTests COMMAND attackTests)
 
 
@@ -64,7 +64,15 @@ if(BUILD_TESTING)
 
     target_link_libraries(moveTests PRIVATE chessEngine)
     enable_project_warnings(moveTests)
-
     add_test(NAME moveTests COMMAND moveTests)
+
+
+    add_executable(movegenTests
+        tests/movegenTests.c
+    )
+
+    target_link_libraries(movegenTests PRIVATE chessEngine)
+    enable_project_warnings(movegenTests)
+    add_test(NAME movegenTests COMMAND movegenTests)
 
 endif()
