@@ -21,12 +21,14 @@ function(enable_project_warnings target)
 endfunction()
 
 add_library(chessEngine STATIC
-    src/position.c
+    src/core/position.c
+    src/attacks/attacks.c
 )
 
 target_include_directories(chessEngine
     PUBLIC
-        "${CMAKE_CURRENT_SOURCE_DIR}/src"
+        "${CMAKE_CURRENT_SOURCE_DIR}/src/core"
+        "${CMAKE_CURRENT_SOURCE_DIR}/src/attacks"
 )
 
 enable_project_warnings(chessEngine)
@@ -34,6 +36,7 @@ enable_project_warnings(chessEngine)
 include(CTest)
 
 if(BUILD_TESTING)
+
     add_executable(chessTests
         tests/positionTests.c
     )
@@ -43,4 +46,5 @@ if(BUILD_TESTING)
     enable_project_warnings(chessTests)
 
     add_test(NAME positionTests COMMAND chessTests)
+
 endif()

@@ -4,20 +4,20 @@ static BitBoard pawnAttackTable[2][64];
 static BitBoard knightAttackTable[64];
 static BitBoard kingAttackTable[64];
 
-static const int bishopDir[4][2] = { // directions->dir; not directory
+static bool initalized = false;
+
+static const int bishopDir[4][2] = {
     {1, 1},
     {1, -1},
     {-1, 1},
     {-1, -1},
 };
-static const int rookDir[4][2] = {
-    {1, 1},
-    {1, -1},
-    {-1, 1},
-    {-1, -1},
-};
+static const int rookDir[4][2] = {{1, 0}, {-1, 0}, {0, 1}, {0, -1}};
 
 void attacksInit(void) {
+  if (initalized)
+    return;
+
   static const int knightOffsets[8][2] = {{1, 2},   {2, 1},   {2, -1}, {1, -2},
                                           {-1, -2}, {-2, -1}, {-2, 1}, {-1, 2}};
   static const int kingOffsets[8][2] = {{1, 0},  {1, 1},   {0, 1},  {-1, 1},
@@ -51,7 +51,8 @@ void attacksInit(void) {
       const int knightFile = file + knightOffsets[i][0];
       const int knightRank = rank + knightOffsets[i][1];
 
-      if (knightFile >= 0 && knightFile < 8 && knightRank >= 0 && knightRank < 8) 
+      if (knightFile >= 0 && knightFile < 8 && knightRank >= 0 &&
+          knightRank < 8)
         knightAttackTable[square] |= squareBB(knightRank * 8 + knightFile);
 
       const int kingFile = file + kingOffsets[i][0];
@@ -64,10 +65,10 @@ void attacksInit(void) {
 }
 
 BitBoard attacksPawn(Color color, int square) {
-    if ((color != WHITE && color != BLACK) || square < 0 || square >= 64)
-      return 0;
+  if ((color != WHITE && color != BLACK) || square < 0 || square >= 64)
+    return 0;
 
-    return pawnAttackTable[color][square];
+  return pawnAttackTable[color][square];
 }
 
 // knight attacks
@@ -87,7 +88,8 @@ BitBoard attacksKing(int square) {
 }
 
 // sliding: gen
-static BitBoard slidingAttacks(int square, BitBoard occupancy, const int directions[][2], int directionCount) {
+static BitBoard slidingAttacks(int square, BitBoard occupancy,
+                               const int directions[][2], int directionCount) {
   if (square < 0 || square >= 64)
     return 0;
 
@@ -96,11 +98,11 @@ static BitBoard slidingAttacks(int square, BitBoard occupancy, const int directi
 
   BitBoard attacks = 0;
 
-  for (int direction=0; direction<directionCount; ++direction) {
+  for (int direction = 0; direction < directionCount; ++direction) {
     int file = sourceFile + directions[direction][0];
     int rank = sourceRank + directions[direction][1];
 
-    while (file >= 0 && file < 8 && rank >= 0 rank >= 0 && rank < 8) {
+    while (file >= 0 && file < 8 && rank >= 0 && rank < 8) {
       const int target = rank * 8 + file;
       const BitBoard targetBB = squareBB(target);
 
@@ -109,7 +111,7 @@ static BitBoard slidingAttacks(int square, BitBoard occupancy, const int directi
       if ((occupancy & targetBB) != 0)
         break;
 
-      file += directions[diretion][0];
+      file += directions[direction][0];
       rank += directions[direction][1];
     }
   }
