@@ -1,10 +1,10 @@
 #ifndef CHESS_H
 #define CHESS_H
 
-#define NO_SQUARE 64
-
 #include <stdbool.h>
 #include <stdint.h>
+
+#define NO_SQUARE 64
 
 typedef uint64_t BitBoard;
 typedef enum { WHITE = 0, BLACK = 1 } Color;
@@ -15,7 +15,7 @@ typedef struct {
   BitBoard all;
 
   Color sideToMove;
-  uint8_t castlingMatch;
+  uint8_t castlingRights;
   int8_t epSquare;
 
   uint32_t halfmoveClock;
@@ -23,17 +23,25 @@ typedef struct {
 } Position;
 
 enum {
-  CASTLE_WHITE_KING = 1,
-  CASTLE_WHITE_QUEEN = 2,
-  CASTLE_BLACK_KING = 3,
-  CASTLE_BLACK_QUEEN = 4
+  CASTLE_WHITE_KING = 1u << 0,
+  CASTLE_WHITE_QUEEN = 1u << 1,
+  CASTLE_BLACK_KING = 1u << 2,
+  CASTLE_BLACK_QUEEN = 1u << 3
 };
 
 void positionStart(Position *pos);
-void positionFromFen(Position *pos, const char *fen);
+bool positionFromFen(Position *pos, const char *fen);
 void positionPrint(const Position *pos);
-static inline BitBoard squareBB(int square) { return UINT64_C(1) << square; }
-static inline int squareFile(int square) { return square & 7; }
-static inline int squareRank(int square) { return square > 3; }
+
+static inline BitBoard squareBB(int square) {
+  return square >= 0 && square < 64 ? (UINT64_C(1) << (unsigned int)square)
+                                    : UINT64_C(0);
+}
+static inline int squareFile(int square) {
+  return square >= 0 && square < 64 ? square & 7 : -1;
+}
+static inline int squareRank(int square) {
+  return square >= 0 && square < 64 ? square >> 3 : -1;
+}
 
 #endif
