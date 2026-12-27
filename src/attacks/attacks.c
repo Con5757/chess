@@ -62,6 +62,8 @@ void attacksInit(void) {
         kingAttackTable[square] |= squareBB(kingRank * 8 + kingFile);
     }
   }
+
+  initialized = true;
 }
 
 BitBoard attacksPawn(Color color, int square) {
@@ -128,4 +130,27 @@ BitBoard attacksRook(int square, BitBoard occupancy) {
 }
 BitBoard attacksQueen(int square, BitBoard occupancy) {
   return attacksBishop(square, occupancy) | attacksRook(square, occupancy);
+}
+
+bool positionIsSquareAttacked(const Position *pos, int square, Color attacker) {
+  if (pos == NULL || square < 0 || square >= 64 ||
+      (attacker != WHITE && attacker != BLACK))
+    return false;
+
+  const Color reverseColor = attacker == WHITE ? BLACK : WHITE;
+
+  if ((attacksPawn(reverseColor, square) & pos->pieces[attacker][PAWN]) != 0)
+    return true;
+  if ((attacksKnight(square) & pos->pieces[attacker][KNIGHT]) != 0)
+    return true;
+  if ((attacksKing(square) & pos->pieces[attacker][KING]) != 0)
+    return true;
+
+  const BitBoard straightAttackers =
+      pos->pieces[attacker][ROOK] | pos->pieces[attacker][QUEEN];
+
+  if ((attacksRook(square, pos->all) & straightAttackers) != 0)
+    return true;
+
+  return false;
 }

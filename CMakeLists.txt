@@ -37,14 +37,23 @@ include(CTest)
 
 if(BUILD_TESTING)
 
-    add_executable(chessTests
+    add_executable(positionTests
         tests/positionTests.c
     )
 
-    target_link_libraries(chessTests PRIVATE chessEngine)
+    target_link_libraries(positionTests PRIVATE chessEngine)
+    enable_project_warnings(positionTests)
 
-    enable_project_warnings(chessTests)
+    add_test(NAME positionTests COMMAND positionTests)
 
-    add_test(NAME positionTests COMMAND chessTests)
+
+    add_executable(attackTests
+        tests/attackTests.c
+    )
+
+    target_link_libraries(attackTests PRIVATE chessEngine)
+    enable_project_warnings(attackTests)
+
+    add_test(NAME attackTests COMMAND attackTests)
 
 endif()

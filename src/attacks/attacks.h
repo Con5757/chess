@@ -16,4 +16,7 @@ BitBoard attacksBishop(int square, BitBoard occupancy);
 BitBoard attacksRook(int square, BitBoard occupancy);
 BitBoard attacksQueen(int square, BitBoard occupancy);
 
+// pos attack detection
+bool positionIsSquareAttacked(const Position *pos, int square, Color attacker);
+
 #endif
