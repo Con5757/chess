@@ -1,4 +1,4 @@
-#include "../src/chess.h"
+#include "../src/core/chess.h"
 
 #include <stdio.h>
 #include <stdlib.h>
