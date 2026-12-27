@@ -1,1 +1,1 @@
-this some bs icl, i cant beat that 2200 elo norway bot on chess.comoi so im a hacker!! :rage::!!!
+chess or sometihonk g
