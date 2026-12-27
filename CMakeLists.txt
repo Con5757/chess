@@ -22,6 +22,7 @@ endfunction()
 
 add_library(chessEngine STATIC
     src/core/position.c
+    src/core/move.c
     src/attacks/attacks.c
 )
 
@@ -55,5 +56,15 @@ if(BUILD_TESTING)
     enable_project_warnings(attackTests)
 
     add_test(NAME attackTests COMMAND attackTests)
+
+
+    add_executable(moveTests
+        tests/moveTests.c
+    )
+
+    target_link_libraries(moveTests PRIVATE chessEngine)
+    enable_project_warnings(moveTests)
+
+    add_test(NAME moveTests COMMAND moveTests)
 
 endif()

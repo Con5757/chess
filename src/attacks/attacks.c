@@ -146,6 +146,12 @@ bool positionIsSquareAttacked(const Position *pos, int square, Color attacker) {
   if ((attacksKing(square) & pos->pieces[attacker][KING]) != 0)
     return true;
 
+  const BitBoard diagonalAttackers =
+      pos->pieces[attacker][BISHOP] | pos->pieces[attacker][QUEEN];
+
+  if ((attacksBishop(square, pos->all) & diagonalAttackers) != 0)
+    return true;
+
   const BitBoard straightAttackers =
       pos->pieces[attacker][ROOK] | pos->pieces[attacker][QUEEN];
 
@@ -153,4 +159,25 @@ bool positionIsSquareAttacked(const Position *pos, int square, Color attacker) {
     return true;
 
   return false;
+}
+
+static int bitboardFirstSquare(BitBoard bits) {
+  for (int square = 0; square < 64; ++square) {
+    if ((bits & squareBB(square)) != 0)
+      return square;
+  }
+  return NO_SQUARE;
+}
+bool positionIsInCheck(const Position *pos, Color color) {
+  if (pos == NULL || (color != WHITE && color != BLACK)) 
+    return false;
+
+  const BitBoard king = pos->pieces[color][KING];
+  if (king == 0 || (king & (king - 1)) != 0)
+    return false;
+
+  const int kingSquare = bitboardFirstSquare(king);
+  const Color opponent = color == WHITE ? BLACK : WHITE;
+
+  return positionIsSquareAttacked(pos, kingSquare, opponent);
 }

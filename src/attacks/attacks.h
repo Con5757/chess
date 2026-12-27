@@ -19,4 +19,7 @@ BitBoard attacksQueen(int square, BitBoard occupancy);
 // pos attack detection
 bool positionIsSquareAttacked(const Position *pos, int square, Color attacker);
 
+// check detection
+bool positionIsInCheck(const Position *pos, Color color);
+
 #endif

@@ -89,6 +89,26 @@ static void testInvalidArguments(void) {
   CHECK(!positionIsSquareAttacked(&pos, 64, WHITE));
   CHECK(!positionIsSquareAttacked(&pos, 20, (Color)2));
 }
+static void testCheckDetection(void) {
+  Position pos;
+
+  CHECK(positionFromFen(&pos, "4k3/8/8/8/8/8/4r3/4K3 w - - 0 1"));
+
+  CHECK(positionIsInCheck(&pos, WHITE));
+  CHECK(!positionIsInCheck(&pos, BLACK));
+
+  CHECK(positionFromFen(&pos, "4k3/8/8/6b1/8/8/8/2K5 w - - 0 1"));
+
+  CHECK(positionIsInCheck(&pos, WHITE));
+
+  positionStart(&pos);
+
+  CHECK(!positionIsInCheck(&pos, WHITE));
+  CHECK(!positionIsInCheck(&pos, BLACK));
+
+  CHECK(!positionIsInCheck(NULL, WHITE));
+  CHECK(!positionIsInCheck(&pos, (Color)2));
+}
 
 int main(void) {
   attacksInit();
@@ -101,6 +121,7 @@ int main(void) {
   testQueenAttacks();
   testKingAttacks();
   testInvalidArguments();
+  testCheckDetection();
 
   if (failures != 0) {
     fprintf(stderr, "%d attack detection test(s) failed.\n", failures);
