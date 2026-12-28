@@ -46,8 +46,6 @@ enable_project_warnings(chessEngine)
 add_executable(chessApp
     src/main.c
     src/uci/uci.c
-    src/evaluation/evaluation.c
-    src/search/search.c
 )
 
 target_link_libraries(chessApp PRIVATE chessEngine)

@@ -4,6 +4,7 @@
 #include "../core/move.h"
 #include "../makemove/makemove.h"
 #include "../movegen/movegen.h"
+#include "../search/search.h"
 
 #include <stdbool.h>
 #include <stdio.h>
@@ -11,6 +12,7 @@
 
 #define UCI_LINE_MAX 4096
 #define UCI_FEN_MAX 256
+#define UCI_SEARCH_DEPTH 4
 
 static int parseSquare(const char *text) {
   if (text == NULL || text[0] < 'a' || text[0] > 'h' || text[1] < '1' ||
@@ -69,7 +71,6 @@ static bool applyUciMove(Position *pos, const char *text) {
       continue;
 
     MoveUndo undo;
-
     return positionMakeMove(pos, move, &undo);
   }
 
@@ -171,19 +172,18 @@ static void printBestMove(Move move) {
 }
 
 static void handleGo(const Position *position) {
-  MoveList legalMoves;
+  SearchResult result;
 
-  if (!movegenGenerateLegal(position, &legalMoves)) {
-    puts("info string legal move generation failed");
+  if (!searchFindBestMove(position, UCI_SEARCH_DEPTH, &result)) {
+    puts("info string search failed");
     printBestMove(MOVE_NONE);
     return;
   }
 
-  if (legalMoves.count == 0) {
-    printBestMove(MOVE_NONE);
-    return;
-  }
-  printBestMove(legalMoves.moves[0]);
+  printf("info depth %u score cp %d nodes %llu\n", result.depth, result.score,
+         (unsigned long long)result.nodes);
+
+  printBestMove(result.bestMove);
 }
 
 int uciRun(void) {
@@ -211,6 +211,7 @@ int uciRun(void) {
     } else if (strcmp(command, "position") == 0) {
       if (!handlePositionCommand(&position))
         puts("info string invalid position command");
+
       fflush(stdout);
     } else if (strcmp(command, "go") == 0) {
       handleGo(&position);
@@ -220,6 +221,7 @@ int uciRun(void) {
                strcmp(command, "ponderhit") == 0 ||
                strcmp(command, "debug") == 0 ||
                strcmp(command, "setoption") == 0) {
+      // Not implemented yet
     }
   }
 
