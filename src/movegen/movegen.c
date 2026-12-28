@@ -154,14 +154,20 @@ static bool generateCastlingMoves(const Position *pos, MoveList *list,
     if (!tryCastle(pos, list, color, CASTLE_WHITE_KING, 4, 5, 6, 7, 5,
                    squareBB(5) | squareBB(6)))
       return false;
+
     if (!tryCastle(pos, list, color, CASTLE_WHITE_QUEEN, 4, 3, 2, 0, 3,
                    squareBB(1) | squareBB(2) | squareBB(3)))
       return false;
   } else {
-    if (!tryCastle(pos, list, color, CASTLE_BLACK_KING, 60, 59, 58, 56, 59,
+    if (!tryCastle(pos, list, color, CASTLE_BLACK_KING, 60, 61, 62, 63, 61,
+                   squareBB(61) | squareBB(62)))
+      return false;
+
+    if (!tryCastle(pos, list, color, CASTLE_BLACK_QUEEN, 60, 59, 58, 56, 59,
                    squareBB(57) | squareBB(58) | squareBB(59)))
       return false;
   }
+
   return true;
 }
 static bool generatePieceMoves(const Position *pos, MoveList *list, Color color,
@@ -174,7 +180,7 @@ static bool generatePieceMoves(const Position *pos, MoveList *list, Color color,
     const int from = popSquare(&pieces);
     BitBoard targets = 0;
 
-    switch (pieces) {
+    switch (piece) {
     case KNIGHT:
       targets = attacksKnight(from);
       break;
@@ -197,7 +203,8 @@ static bool generatePieceMoves(const Position *pos, MoveList *list, Color color,
 
     while (targets != 0) {
       const int to = popSquare(&targets);
-      const uint8_t flags = (pos->occupancy[enemy] & squareBB(to)) != 0 ? MOVE_FLAG_CAPTURE : 0;
+      const uint8_t flags =
+          (pos->occupancy[enemy] & squareBB(to)) != 0 ? MOVE_FLAG_CAPTURE : 0;
 
       if (!appendMove(list, from, to, MOVE_NO_PROMOTION, flags))
         return false;
