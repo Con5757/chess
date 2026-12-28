@@ -26,6 +26,7 @@ add_library(chessEngine STATIC
     src/attacks/attacks.c
     src/movegen/movegen.c
     src/makemove/makemove.c
+    src/perft/perft.c
 )
 
 target_include_directories(chessEngine
@@ -34,6 +35,7 @@ target_include_directories(chessEngine
         "${CMAKE_CURRENT_SOURCE_DIR}/src/attacks"
         "${CMAKE_CURRENT_SOURCE_DIR}/src/movegen"
         "${CMAKE_CURRENT_SOURCE_DIR}/src/makemove"
+        "${CMAKE_CURRENT_SOURCE_DIR}/src/perft"
 )
 
 enable_project_warnings(chessEngine)
@@ -92,5 +94,13 @@ if(BUILD_TESTING)
     target_link_libraries(legalMoveTests PRIVATE chessEngine)
     enable_project_warnings(legalMoveTests)
     add_test(NAME legalMoveTests COMMAND legalMoveTests)
+
+    add_executable(perftTests
+        tests/perftTests.c
+    )
+
+    target_link_libraries(perftTests PRIVATE chessEngine)
+    enable_project_warnings(perftTests)
+    add_test(NAME perftTests COMMAND perftTests)
 
 endif()
