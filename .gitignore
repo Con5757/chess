@@ -21,3 +21,6 @@ compile_commands.json
 CMakeUserPresets.json
 
 config.ini
+config.yml
+
+bot.md

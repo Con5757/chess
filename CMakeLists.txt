@@ -27,6 +27,8 @@ add_library(chessEngine STATIC
     src/movegen/movegen.c
     src/makemove/makemove.c
     src/perft/perft.c
+    src/evaluation/evaluation.c
+    src/search/search.c
 )
 
 target_include_directories(chessEngine
@@ -36,9 +38,24 @@ target_include_directories(chessEngine
         "${CMAKE_CURRENT_SOURCE_DIR}/src/movegen"
         "${CMAKE_CURRENT_SOURCE_DIR}/src/makemove"
         "${CMAKE_CURRENT_SOURCE_DIR}/src/perft"
+        "${CMAKE_CURRENT_SOURCE_DIR}/src/evaluation"
+        "${CMAKE_CURRENT_SOURCE_DIR}/src/search"
 )
 
 enable_project_warnings(chessEngine)
+add_executable(chessApp
+    src/main.c
+    src/uci/uci.c
+    src/evaluation/evaluation.c
+    src/search/search.c
+)
+
+target_link_libraries(chessApp PRIVATE chessEngine)
+enable_project_warnings(chessApp)
+
+set_target_properties(chessApp PROPERTIES
+    OUTPUT_NAME chess
+)
 
 include(CTest)
 
@@ -102,5 +119,22 @@ if(BUILD_TESTING)
     target_link_libraries(perftTests PRIVATE chessEngine)
     enable_project_warnings(perftTests)
     add_test(NAME perftTests COMMAND perftTests)
+
+    add_executable(evaluationTests
+        tests/evaluationTests.c
+    )
+
+    target_link_libraries(evaluationTests PRIVATE chessEngine)
+    enable_project_warnings(evaluationTests)
+    add_test(NAME evaluationTests COMMAND evaluationTests)
+
+
+    add_executable(searchTests
+        tests/searchTests.c
+    )
+
+    target_link_libraries(searchTests PRIVATE chessEngine)
+    enable_project_warnings(searchTests)
+    add_test(NAME searchTests COMMAND searchTests)
 
 endif()
