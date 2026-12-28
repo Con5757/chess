@@ -76,7 +76,7 @@ static void testEnPassantDiscoveredCheck(void) {
   CHECK(!hasMove(&legal, 36, 43));
 }
 
-static void testKingCannotMoveIntoCheck(void) {
+static void testKingCanCaptureCheckingPiece(void) {
   Position pos;
   MoveList list;
 
@@ -84,8 +84,12 @@ static void testKingCannotMoveIntoCheck(void) {
 
   CHECK(movegenGenerateLegal(&pos, &list));
 
-  for (size_t i = 0; i < list.count; ++i)
-    CHECK(moveTo(list.moves[i]) != 12);
+  /* The king can capture the checking rook. */
+  CHECK(hasMove(&list, 4, 12));
+
+  /* The rook still attacks the adjacent squares. */
+  CHECK(!hasMove(&list, 4, 11));
+  CHECK(!hasMove(&list, 4, 13));
 }
 
 static void testCheckmate(void) {
@@ -123,7 +127,7 @@ int main(void) {
   testPinnedRook();
   testCheckEvasion();
   testEnPassantDiscoveredCheck();
-  testKingCannotMoveIntoCheck();
+  testKingCanCaptureCheckingPiece();
   testCheckmate();
   testStalemate();
   testInvalidArguments();
