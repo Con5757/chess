@@ -14,5 +14,6 @@ typedef struct {
 } MoveList;
 
 bool movegenGeneratePseudoLegal(const Position *pos, MoveList *list);
+bool movegenGenerateLegal(const Position *pos, MoveList *list);
 
 #endif

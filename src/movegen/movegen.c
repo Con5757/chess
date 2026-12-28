@@ -1,5 +1,6 @@
 #include "movegen.h"
 #include "../attacks/attacks.h"
+#include "../makemove/makemove.h"
 
 static int firstSquare(BitBoard bits) {
   for (int square = 0; square < 64; ++square) {
@@ -190,6 +191,9 @@ static bool generatePieceMoves(const Position *pos, MoveList *list, Color color,
     case ROOK:
       targets = attacksRook(from, pos->all);
       break;
+    case QUEEN:
+      targets = attacksQueen(from, pos->all);
+      break;
     case KING:
       targets = attacksKing(from);
       break;
@@ -212,6 +216,7 @@ static bool generatePieceMoves(const Position *pos, MoveList *list, Color color,
   }
   return true;
 }
+
 bool movegenGeneratePseudoLegal(const Position *pos, MoveList *list) {
   if (list == NULL)
     return false;
@@ -244,4 +249,46 @@ bool movegenGeneratePseudoLegal(const Position *pos, MoveList *list) {
 overflow:
   list->count = 0;
   return false;
+}
+bool movegenGenerateLegal(const Position *pos, MoveList *list) {
+  if (list == NULL)
+    return false;
+
+  list->count = 0;
+
+  if (pos == NULL || (pos->sideToMove != WHITE && pos->sideToMove != BLACK))
+    return false;
+
+  MoveList pseudoLegal;
+
+  if (!movegenGeneratePseudoLegal(pos, &pseudoLegal))
+    return false;
+
+  Position working = *pos;
+  const Color movingColor = pos->sideToMove;
+
+  for (size_t i = 0; i < pseudoLegal.count; ++i) {
+    const Move move = pseudoLegal.moves[i];
+    MoveUndo undo;
+
+    if (!positionMakeMove(&working, move, &undo)) {
+      list->count = 0;
+      return false;
+    }
+
+    const bool legal = !positionIsInCheck(&working, movingColor);
+
+    positionUnmakeMove(&working, move, &undo);
+
+    if (legal) {
+      if (list->count >= MAX_MOVES) {
+        list->count = 0;
+        return false;
+      }
+
+      list->moves[list->count++] = move;
+    }
+  }
+
+  return true;
 }

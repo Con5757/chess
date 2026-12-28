@@ -85,4 +85,12 @@ if(BUILD_TESTING)
     enable_project_warnings(makemoveTests)
     add_test(NAME makemoveTests COMMAND makemoveTests)
 
+    add_executable(legalMoveTests
+        tests/legalMoveTests.c
+    )
+
+    target_link_libraries(legalMoveTests PRIVATE chessEngine)
+    enable_project_warnings(legalMoveTests)
+    add_test(NAME legalMoveTests COMMAND legalMoveTests)
+
 endif()
