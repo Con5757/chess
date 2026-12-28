@@ -13,6 +13,13 @@ static void removePiece(Position *pos, Color color, PieceType piece,
                         int square) {
   const BitBoard mask = squareBB(square);
 
+  pos->pieces[color][piece] &= ~mask;
+  pos->occupancy[color] &= ~mask;
+  pos->all &= ~mask;
+}
+static void addPiece(Position *pos, Color color, PieceType piece, int square) {
+  const BitBoard mask = squareBB(square);
+
   pos->pieces[color][piece] |= mask;
   pos->occupancy[color] |= mask;
   pos->all |= mask;
@@ -226,4 +233,134 @@ static bool validateMove(const Position *pos, Move move, int *movingPieceOut,
   *capturedSquareOut = capturedSquare;
 
   return true;
+}
+
+bool positionMakeMove(Position *pos, Move move, MoveUndo *undo) {
+  if (pos == NULL || undo == NULL)
+    return false;
+
+  int movingPiece;
+  int capturedPiece;
+  int capturedSquare;
+
+  if (!validateMove(pos, move, &movingPiece, &capturedPiece, &capturedSquare))
+    return false;
+
+  const Color color = pos->sideToMove;
+  const Color enemy = color == WHITE ? BLACK : WHITE;
+
+  const int from = moveFrom(move);
+  const int to = moveTo(move);
+
+  const uint8_t flags = moveFlags(move);
+  const int promotion = movePromotionPiece(move);
+
+  const bool isDoublePush = (flags & MOVE_FLAG_DOUBLE_PAWN_PUSH) != 0;
+  const bool isCastling = (flags & MOVE_FLAG_CASTLING) != 0;
+
+  MoveUndo previous = {
+      .movingPiece = (PieceType)movingPiece,
+      .capturedPiece = (int8_t)capturedPiece,
+      .capturedSquare = (int8_t)capturedSquare,
+      .sideToMove = pos->sideToMove,
+      .castlingRights = pos->castlingRights,
+      .epSquare = pos->epSquare,
+      .halfmoveClock = pos->halfmoveClock,
+      .fullmoveNumber = pos->fullmoveNumber,
+  };
+
+  *undo = previous;
+
+  if (capturedPiece >= PAWN)
+    removePiece(pos, enemy, (PieceType)capturedPiece, capturedSquare);
+
+  removePiece(pos, color, (PieceType)movingPiece, from);
+
+  if (promotion != MOVE_NO_PROMOTION)
+    addPiece(pos, color, (PieceType)promotion, to);
+  else
+    addPiece(pos, color, (PieceType)movingPiece, to);
+
+  if (isCastling) {
+    int rookFrom;
+    int rookTo;
+
+    (void)getCastleRookSquares(color, to, &rookFrom, &rookTo);
+
+    removePiece(pos, color, ROOK, rookFrom);
+    addPiece(pos, color, ROOK, rookTo);
+  }
+
+  if (movingPiece == KING) {
+    if (color == WHITE) {
+      pos->castlingRights &= (uint8_t)~(CASTLE_WHITE_KING | CASTLE_WHITE_QUEEN);
+    } else {
+      pos->castlingRights &= (uint8_t)~(CASTLE_BLACK_KING | CASTLE_BLACK_QUEEN);
+    }
+  }
+
+  if (movingPiece == ROOK)
+    clearRookRight(pos, color, from);
+
+  if (capturedPiece == ROOK)
+    clearRookRight(pos, enemy, capturedSquare);
+
+  pos->epSquare = NO_SQUARE;
+
+  if (isDoublePush)
+    pos->epSquare = (int8_t)((from + to) / 2);
+
+  if (movingPiece == PAWN || capturedPiece >= PAWN)
+    pos->halfmoveClock = 0;
+  else if (pos->halfmoveClock < UINT32_MAX)
+    ++pos->halfmoveClock;
+
+  if (color == BLACK && pos->fullmoveNumber < UINT32_MAX)
+    ++pos->fullmoveNumber;
+
+  pos->sideToMove = enemy;
+
+  return true;
+}
+void positionUnmakeMove(Position *pos, Move move, const MoveUndo *undo) {
+  if (pos == NULL || undo == NULL)
+    return;
+
+  const Color color = undo->sideToMove;
+  const Color enemy = color == WHITE ? BLACK : WHITE;
+
+  const int from = moveFrom(move);
+  const int to = moveTo(move);
+
+  const uint8_t flags = moveFlags(move);
+  const int promotion = movePromotionPiece(move);
+
+  const bool isCastling = (flags & MOVE_FLAG_CASTLING) != 0;
+
+  if (promotion != MOVE_NO_PROMOTION)
+    removePiece(pos, color, (PieceType)promotion, to);
+  else
+    removePiece(pos, color, undo->movingPiece, to);
+
+  if (isCastling) {
+    int rookFrom;
+    int rookTo;
+
+    if (getCastleRookSquares(color, to, &rookFrom, &rookTo)) {
+      removePiece(pos, color, ROOK, rookTo);
+      addPiece(pos, color, ROOK, rookFrom);
+    }
+  }
+
+  addPiece(pos, color, undo->movingPiece, from);
+
+  if (undo->capturedPiece >= PAWN) {
+    addPiece(pos, enemy, (PieceType)undo->capturedPiece, undo->capturedSquare);
+  }
+
+  pos->sideToMove = undo->sideToMove;
+  pos->castlingRights = undo->castlingRights;
+  pos->epSquare = undo->epSquare;
+  pos->halfmoveClock = undo->halfmoveClock;
+  pos->fullmoveNumber = undo->fullmoveNumber;
 }
