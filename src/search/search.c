@@ -2,6 +2,8 @@
 
 #include "search.h"
 
+#include "transpositionTable.h"
+
 #include "../attacks/attacks.h"
 #include "../evaluation/evaluation.h"
 #include "../makemove/makemove.h"
@@ -45,6 +47,8 @@ static uint64_t getTimeMs(void) {
 
 typedef struct {
   uint64_t nodes;
+  uint64_t ttHits;
+  uint64_t ttCutoffs;
 
   uint64_t startTimeMs;
   uint64_t softTimeMs;
@@ -55,6 +59,29 @@ typedef struct {
 } SearchContext;
 
 static const int orderingValues[6] = {100, 320, 330, 500, 900, 20000};
+
+void searchClearTranspositionTable(void) { transpositionTableClear(); }
+
+static int scoreToTable(int score, int ply) {
+  if (score >= SEARCH_MATE_SCORE - SEARCH_MAX_DEPTH)
+    return score + ply;
+
+  if (score <= -SEARCH_MATE_SCORE + SEARCH_MAX_DEPTH)
+    return score - ply;
+
+  return score;
+}
+
+static int scoreFromTable(int score, int ply) {
+  if (score >= SEARCH_MATE_SCORE - SEARCH_MAX_DEPTH)
+    return score - ply;
+
+  if (score <= -SEARCH_MATE_SCORE + SEARCH_MAX_DEPTH)
+    return score + ply;
+
+  return score;
+}
+
 static int findPieceAt(const Position *pos, Color color, int square) {
   const BitBoard mask = squareBB(square);
 
@@ -65,6 +92,7 @@ static int findPieceAt(const Position *pos, Color color, int square) {
 
   return -1;
 }
+
 static int moveOrderingScore(const Position *pos, Move move,
                              Move preferredMove) {
   if (move == preferredMove && move != MOVE_NONE)
@@ -105,6 +133,7 @@ static int moveOrderingScore(const Position *pos, Move move,
 
   return score;
 }
+
 static void orderMoves(const Position *pos, MoveList *moves,
                        Move preferredMove) {
   for (size_t i = 0; i < moves->count; ++i) {
@@ -128,6 +157,7 @@ static void orderMoves(const Position *pos, MoveList *moves,
     }
   }
 }
+
 static void calculateTimeLimits(const SearchLimits *limits,
                                 SearchContext *context) {
   if (limits->moveTimeMs > 0) {
@@ -197,6 +227,7 @@ static void calculateTimeLimits(const SearchLimits *limits,
   context->softTimeMs = budget;
   context->hardTimeMs = hard;
 }
+
 static bool shouldStop(SearchContext *context) {
   if (context->stopRequested != NULL &&
       atomic_load_explicit(context->stopRequested, memory_order_relaxed)) {
@@ -215,6 +246,7 @@ static bool shouldStop(SearchContext *context) {
 
   return false;
 }
+
 static bool negamax(Position *pos, int depth, int alpha, int beta, int ply,
                     Move preferredMove, SearchContext *context,
                     Move *bestMoveOut, int *scoreOut) {
@@ -228,6 +260,9 @@ static bool negamax(Position *pos, int depth, int alpha, int beta, int ply,
 
   if (bestMoveOut != NULL)
     *bestMoveOut = MOVE_NONE;
+
+  const int originalAlpha = alpha;
+  const int originalBeta = beta;
 
   MoveList legalMoves;
 
@@ -243,12 +278,81 @@ static bool negamax(Position *pos, int depth, int alpha, int beta, int ply,
     return true;
   }
 
+  const uint64_t key = transpositionTableHashPosition(pos);
+
+  const TTEntry *entry = transpositionTableProbe(key);
+
+  Move tableMove = MOVE_NONE;
+
+  if (entry != NULL) {
+    ++context->ttHits;
+    tableMove = entry->bestMove;
+
+    const int tableScore = scoreFromTable(entry->score, ply);
+
+    /*
+     * Do not cut off the root. It must complete each
+     * iterative-deepening depth independently.
+     */
+    if (ply > 0 && entry->depth >= depth) {
+      if (entry->bound == TT_BOUND_EXACT) {
+        *scoreOut = tableScore;
+
+        if (bestMoveOut != NULL)
+          *bestMoveOut = entry->bestMove;
+
+        ++context->ttCutoffs;
+        return true;
+      }
+
+      if (entry->bound == TT_BOUND_LOWER) {
+        if (tableScore >= beta) {
+          *scoreOut = tableScore;
+
+          if (bestMoveOut != NULL)
+            *bestMoveOut = entry->bestMove;
+
+          ++context->ttCutoffs;
+          return true;
+        }
+
+        if (tableScore > alpha)
+          alpha = tableScore;
+      } else if (entry->bound == TT_BOUND_UPPER) {
+        if (tableScore <= alpha) {
+          *scoreOut = tableScore;
+
+          if (bestMoveOut != NULL)
+            *bestMoveOut = entry->bestMove;
+
+          ++context->ttCutoffs;
+          return true;
+        }
+
+        if (tableScore < beta)
+          beta = tableScore;
+      }
+    }
+  }
+
   if (depth == 0) {
     *scoreOut = evaluationEvaluate(pos);
+
+    transpositionTableStore(key, depth, scoreToTable(*scoreOut, ply),
+                            TT_BOUND_EXACT, MOVE_NONE);
+
     return true;
   }
 
-  orderMoves(pos, &legalMoves, preferredMove);
+  if (alpha >= beta) {
+    *scoreOut = alpha;
+    return true;
+  }
+
+  const Move orderingMove =
+      preferredMove != MOVE_NONE ? preferredMove : tableMove;
+
+  orderMoves(pos, &legalMoves, orderingMove);
 
   int bestScore = -SEARCH_INFINITY;
   Move bestMove = MOVE_NONE;
@@ -290,6 +394,18 @@ static bool negamax(Position *pos, int depth, int alpha, int beta, int ply,
   if (bestMoveOut != NULL)
     *bestMoveOut = bestMove;
 
+  TTBound bound;
+
+  if (bestScore <= originalAlpha)
+    bound = TT_BOUND_UPPER;
+  else if (bestScore >= originalBeta)
+    bound = TT_BOUND_LOWER;
+  else
+    bound = TT_BOUND_EXACT;
+
+  transpositionTableStore(key, depth, scoreToTable(bestScore, ply), bound,
+                          bestMove);
+
   return true;
 }
 
@@ -330,6 +446,7 @@ bool searchFindBestMoveWithLimits(const Position *pos,
       result->score = 0;
 
     result->elapsedMs = getTimeMs() - context.startTimeMs;
+
     return true;
   }
 
@@ -356,7 +473,6 @@ bool searchFindBestMoveWithLimits(const Position *pos,
     result->bestMove = currentBestMove;
     result->score = currentScore;
     result->depth = currentDepth;
-    result->nodes = context.nodes;
 
     previousBestMove = currentBestMove;
 
@@ -370,6 +486,8 @@ bool searchFindBestMoveWithLimits(const Position *pos,
   }
 
   result->nodes = context.nodes;
+  result->ttHits = context.ttHits;
+  result->ttCutoffs = context.ttCutoffs;
   result->elapsedMs = getTimeMs() - context.startTimeMs;
 
   return true;

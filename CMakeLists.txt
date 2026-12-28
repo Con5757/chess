@@ -29,6 +29,7 @@ add_library(chessEngine STATIC
     src/perft/perft.c
     src/evaluation/evaluation.c
     src/search/search.c
+    src/search/transpositionTable.c
 )
 
 target_include_directories(chessEngine

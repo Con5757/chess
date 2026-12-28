@@ -276,6 +276,10 @@ static void printSearchResult(const SearchResult *result) {
          result->score, (unsigned long long)result->nodes,
          (unsigned long long)result->elapsedMs);
 
+  printf("info string tt_hits %llu tt_cutoffs %llu\n",
+         (unsigned long long)result->ttHits,
+         (unsigned long long)result->ttCutoffs);
+
   printBestMove(result->bestMove);
 }
 
@@ -452,7 +456,8 @@ int uciRun(void) {
       stopAndJoinSearch(&searchJob, &worker, &searchRunning);
 
       positionStart(&position);
-
+      searchClearTranspositionTable();
+      
     } else if (strcmp(command, "position") == 0) {
       stopAndJoinSearch(&searchJob, &worker, &searchRunning);
 

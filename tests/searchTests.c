@@ -98,6 +98,31 @@ static void testStalematePosition(void) {
   CHECK(result.score == 0);
 }
 
+static void testTranspositionTableReuse(void) {
+  Position pos;
+  MoveList legalMoves;
+  SearchResult first;
+  SearchResult second;
+
+  positionStart(&pos);
+
+  searchClearTranspositionTable();
+
+  CHECK(searchFindBestMove(&pos, 4, &first));
+  CHECK(first.bestMove != MOVE_NONE);
+  CHECK(first.depth == 4);
+
+  CHECK(searchFindBestMove(&pos, 4, &second));
+  CHECK(second.bestMove != MOVE_NONE);
+  CHECK(second.depth == 4);
+
+  CHECK(second.ttHits > 0);
+  CHECK(second.score == first.score);
+
+  CHECK(movegenGenerateLegal(&pos, &legalMoves));
+  CHECK(hasMove(&legalMoves, second.bestMove));
+}
+
 static void testInvalidArguments(void) {
   Position pos;
   SearchResult result;
@@ -115,6 +140,7 @@ int main(void) {
   testFindsMateInOne();
   testCheckmatePosition();
   testStalematePosition();
+  testTranspositionTableReuse();
   testInvalidArguments();
 
   if (failures != 0) {

@@ -26,6 +26,8 @@ typedef struct {
   unsigned int depth;
   uint64_t nodes;
   uint64_t elapsedMs;
+  uint64_t ttHits;
+  uint64_t ttCutoffs;
 } SearchResult;
 
 bool searchFindBestMoveWithLimits(const Position *pos,
@@ -34,5 +36,6 @@ bool searchFindBestMoveWithLimits(const Position *pos,
                                   SearchResult *result);
 bool searchFindBestMove(const Position *pos, unsigned int depth,
                         SearchResult *result);
+void searchClearTranspositionTable(void);
 
 #endif
