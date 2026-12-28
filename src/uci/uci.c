@@ -6,13 +6,97 @@
 #include "../movegen/movegen.h"
 #include "../search/search.h"
 
+#include <errno.h>
+#include <stdatomic.h>
 #include <stdbool.h>
+#include <stdint.h>
 #include <stdio.h>
+#include <stdlib.h>
 #include <string.h>
+
+#ifdef _WIN32
+
+#ifndef WIN32_LEAN_AND_MEAN
+#define WIN32_LEAN_AND_MEAN
+#endif
+
+#include <windows.h>
+
+typedef HANDLE thrd_t;
+
+#define thrd_success 0
+
+typedef struct {
+  int (*function)(void *);
+  void *argument;
+} WindowsThreadStart;
+
+static DWORD WINAPI windowsThreadEntry(LPVOID parameter) {
+  WindowsThreadStart *start = parameter;
+
+  int (*function)(void *) = start->function;
+  void *argument = start->argument;
+
+  free(start);
+
+  return (DWORD)function(argument);
+}
+
+static int thrd_create(thrd_t *thread, int (*function)(void *),
+                       void *argument) {
+  WindowsThreadStart *start = malloc(sizeof(*start));
+
+  if (start == NULL)
+    return -1;
+
+  start->function = function;
+  start->argument = argument;
+
+  *thread = CreateThread(NULL, 0, windowsThreadEntry, start, 0, NULL);
+
+  if (*thread == NULL) {
+    free(start);
+    return -1;
+  }
+
+  return thrd_success;
+}
+
+static int thrd_join(thrd_t thread, int *result) {
+  if (WaitForSingleObject(thread, INFINITE) != WAIT_OBJECT_0) {
+    CloseHandle(thread);
+    return -1;
+  }
+
+  DWORD exitCode = 0;
+  const BOOL success = GetExitCodeThread(thread, &exitCode);
+
+  CloseHandle(thread);
+
+  if (!success)
+    return -1;
+
+  if (result != NULL)
+    *result = (int)exitCode;
+
+  return thrd_success;
+}
+
+#else
+
+#include <threads.h>
+
+#endif
 
 #define UCI_LINE_MAX 4096
 #define UCI_FEN_MAX 256
-#define UCI_SEARCH_DEPTH 4
+#define UCI_DEFAULT_DEPTH 4
+
+typedef struct {
+  Position position;
+  SearchLimits limits;
+  atomic_bool stopRequested;
+} SearchJob;
 
 static int parseSquare(const char *text) {
   if (text == NULL || text[0] < 'a' || text[0] > 'h' || text[1] < '1' ||
@@ -38,6 +122,22 @@ static int parsePromotion(char symbol) {
   default:
     return MOVE_NO_PROMOTION;
   }
+}
+
+static bool parseUnsigned(const char *text, uint64_t *value) {
+  if (text == NULL || value == NULL || text[0] == '-')
+    return false;
+
+  errno = 0;
+
+  char *end = NULL;
+  const unsigned long long parsed = strtoull(text, &end, 10);
+
+  if (errno == ERANGE || end == text || *end != '\0')
+    return false;
+
+  *value = (uint64_t)parsed;
+  return true;
 }
 
 static bool applyUciMove(Position *pos, const char *text) {
@@ -171,19 +271,155 @@ static void printBestMove(Move move) {
   fflush(stdout);
 }
 
-static void handleGo(const Position *position) {
+static void printSearchResult(const SearchResult *result) {
+  printf("info depth %u score cp %d nodes %llu time %llu\n", result->depth,
+         result->score, (unsigned long long)result->nodes,
+         (unsigned long long)result->elapsedMs);
+
+  printBestMove(result->bestMove);
+}
+
+static int searchWorker(void *argument) {
+  SearchJob *job = argument;
+
   SearchResult result;
 
-  if (!searchFindBestMove(position, UCI_SEARCH_DEPTH, &result)) {
+  if (!searchFindBestMoveWithLimits(&job->position, &job->limits,
+                                    &job->stopRequested, &result)) {
     puts("info string search failed");
     printBestMove(MOVE_NONE);
+    return 0;
+  }
+
+  printSearchResult(&result);
+
+  return 0;
+}
+
+static SearchLimits parseGoLimits(const Position *position) {
+  SearchLimits limits = {.maxDepth = UCI_DEFAULT_DEPTH};
+
+  uint64_t whiteTime = 0;
+  uint64_t blackTime = 0;
+  uint64_t whiteIncrement = 0;
+  uint64_t blackIncrement = 0;
+
+  bool hasWhiteTime = false;
+  bool hasBlackTime = false;
+  bool hasWhiteIncrement = false;
+  bool hasBlackIncrement = false;
+
+  bool hasMoveTime = false;
+  bool hasDepth = false;
+  bool hasClock = false;
+
+  char *token;
+
+  while ((token = strtok(NULL, " \t\r\n")) != NULL) {
+    if (strcmp(token, "infinite") == 0) {
+      limits.maxDepth = SEARCH_MAX_DEPTH;
+      continue;
+    }
+
+    if (strcmp(token, "ponder") == 0)
+      continue;
+
+    char *value = strtok(NULL, " \t\r\n");
+
+    if (value == NULL)
+      break;
+
+    uint64_t parsed;
+
+    if (!parseUnsigned(value, &parsed))
+      continue;
+
+    if (strcmp(token, "depth") == 0) {
+      if (parsed > 0) {
+        limits.maxDepth =
+            parsed > SEARCH_MAX_DEPTH ? SEARCH_MAX_DEPTH : (unsigned int)parsed;
+
+        hasDepth = true;
+      }
+    } else if (strcmp(token, "movetime") == 0) {
+      limits.moveTimeMs = parsed;
+      hasMoveTime = true;
+    } else if (strcmp(token, "wtime") == 0) {
+      whiteTime = parsed;
+      hasWhiteTime = true;
+      hasClock = true;
+    } else if (strcmp(token, "btime") == 0) {
+      blackTime = parsed;
+      hasBlackTime = true;
+      hasClock = true;
+    } else if (strcmp(token, "winc") == 0) {
+      whiteIncrement = parsed;
+      hasWhiteIncrement = true;
+    } else if (strcmp(token, "binc") == 0) {
+      blackIncrement = parsed;
+      hasBlackIncrement = true;
+    } else if (strcmp(token, "movestogo") == 0) {
+      limits.movesToGo =
+          parsed > UINT32_MAX ? UINT32_MAX : (unsigned int)parsed;
+    }
+  }
+
+  if (hasMoveTime) {
+    limits.maxDepth = hasDepth ? limits.maxDepth : SEARCH_MAX_DEPTH;
+  } else if (hasClock) {
+    if (position->sideToMove == WHITE) {
+      limits.remainingTimeMs = hasWhiteTime ? whiteTime : 0;
+
+      limits.incrementMs = hasWhiteIncrement ? whiteIncrement : 0;
+    } else {
+      limits.remainingTimeMs = hasBlackTime ? blackTime : 0;
+
+      limits.incrementMs = hasBlackIncrement ? blackIncrement : 0;
+    }
+
+    if (!hasDepth)
+      limits.maxDepth = SEARCH_MAX_DEPTH;
+  }
+
+  return limits;
+}
+
+static void stopAndJoinSearch(SearchJob *job, thrd_t *worker, bool *running) {
+  if (!*running)
+    return;
+
+  atomic_store_explicit(&job->stopRequested, true, memory_order_relaxed);
+
+  thrd_join(*worker, NULL);
+
+  *running = false;
+}
+
+static void startSearch(SearchJob *job, thrd_t *worker, bool *running,
+                        const Position *position, const SearchLimits *limits) {
+  job->position = *position;
+  job->limits = *limits;
+
+  atomic_init(&job->stopRequested, false);
+
+  if (thrd_create(worker, searchWorker, job) == thrd_success) {
+    *running = true;
     return;
   }
 
-  printf("info depth %u score cp %d nodes %llu\n", result.depth, result.score,
-         (unsigned long long)result.nodes);
+  puts("info string search thread unavailable; using synchronous search");
 
-  printBestMove(result.bestMove);
+  SearchResult result;
+
+  if (searchFindBestMoveWithLimits(&job->position, &job->limits,
+                                   &job->stopRequested, &result)) {
+    printSearchResult(&result);
+  } else {
+    puts("info string search failed");
+    printBestMove(MOVE_NONE);
+  }
+
+  *running = false;
 }
 
 int uciRun(void) {
@@ -191,6 +427,10 @@ int uciRun(void) {
 
   Position position;
   positionStart(&position);
+
+  SearchJob searchJob;
+  thrd_t worker;
+  bool searchRunning = false;
 
   while (fgets(line, sizeof(line), stdin) != NULL) {
     char *command = strtok(line, " \t\r\n");
@@ -203,27 +443,47 @@ int uciRun(void) {
       puts("id author Con5757");
       puts("uciok");
       fflush(stdout);
+
     } else if (strcmp(command, "isready") == 0) {
       puts("readyok");
       fflush(stdout);
+
     } else if (strcmp(command, "ucinewgame") == 0) {
+      stopAndJoinSearch(&searchJob, &worker, &searchRunning);
+
       positionStart(&position);
+
     } else if (strcmp(command, "position") == 0) {
+      stopAndJoinSearch(&searchJob, &worker, &searchRunning);
+
       if (!handlePositionCommand(&position))
         puts("info string invalid position command");
 
       fflush(stdout);
+
     } else if (strcmp(command, "go") == 0) {
-      handleGo(&position);
+      stopAndJoinSearch(&searchJob, &worker, &searchRunning);
+
+      const SearchLimits limits = parseGoLimits(&position);
+
+      startSearch(&searchJob, &worker, &searchRunning, &position, &limits);
+
+    } else if (strcmp(command, "stop") == 0) {
+      stopAndJoinSearch(&searchJob, &worker, &searchRunning);
+
     } else if (strcmp(command, "quit") == 0) {
+      stopAndJoinSearch(&searchJob, &worker, &searchRunning);
+
       break;
-    } else if (strcmp(command, "stop") == 0 ||
-               strcmp(command, "ponderhit") == 0 ||
+
+    } else if (strcmp(command, "ponderhit") == 0 ||
                strcmp(command, "debug") == 0 ||
                strcmp(command, "setoption") == 0) {
-      // Not implemented yet
+      // NIY
     }
   }
+
+  stopAndJoinSearch(&searchJob, &worker, &searchRunning);
 
   return 0;
 }

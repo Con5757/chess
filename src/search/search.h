@@ -3,6 +3,7 @@
 
 #include "../core/move.h"
 
+#include <stdatomic.h>
 #include <stdbool.h>
 #include <stdint.h>
 
@@ -11,12 +12,26 @@
 #define SEARCH_MAX_DEPTH 32
 
 typedef struct {
+  unsigned int maxDepth;
+
+  uint64_t moveTimeMs;
+  uint64_t remainingTimeMs;
+  uint64_t incrementMs;
+
+  unsigned int movesToGo;
+} SearchLimits;
+typedef struct {
   Move bestMove;
   int score;
   unsigned int depth;
   uint64_t nodes;
+  uint64_t elapsedMs;
 } SearchResult;
 
+bool searchFindBestMoveWithLimits(const Position *pos,
+                                  const SearchLimits *limits,
+                                  atomic_bool *stopRequested,
+                                  SearchResult *result);
 bool searchFindBestMove(const Position *pos, unsigned int depth,
                         SearchResult *result);
 
