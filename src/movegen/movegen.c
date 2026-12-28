@@ -148,3 +148,93 @@ static bool tryCastle(const Position *pos, MoveList *list, Color color,
   return appendMove(list, kingFrom, kingTo, MOVE_NO_PROMOTION,
                     MOVE_FLAG_CASTLING);
 }
+static bool generateCastlingMoves(const Position *pos, MoveList *list,
+                                  Color color) {
+  if (color == WHITE) {
+    if (!tryCastle(pos, list, color, CASTLE_WHITE_KING, 4, 5, 6, 7, 5,
+                   squareBB(5) | squareBB(6)))
+      return false;
+    if (!tryCastle(pos, list, color, CASTLE_WHITE_QUEEN, 4, 3, 2, 0, 3,
+                   squareBB(1) | squareBB(2) | squareBB(3)))
+      return false;
+  } else {
+    if (!tryCastle(pos, list, color, CASTLE_BLACK_KING, 60, 59, 58, 56, 59,
+                   squareBB(57) | squareBB(58) | squareBB(59)))
+      return false;
+  }
+  return true;
+}
+static bool generatePieceMoves(const Position *pos, MoveList *list, Color color,
+                               PieceType piece) {
+  const Color enemy = color == WHITE ? BLACK : WHITE;
+  BitBoard pieces = pos->pieces[color][piece];
+  const BitBoard enemyKing = pos->pieces[enemy][KING];
+
+  while (pieces != 0) {
+    const int from = popSquare(&pieces);
+    BitBoard targets = 0;
+
+    switch (pieces) {
+    case KNIGHT:
+      targets = attacksKnight(from);
+      break;
+    case BISHOP:
+      targets = attacksBishop(from, pos->all);
+      break;
+    case ROOK:
+      targets = attacksRook(from, pos->all);
+      break;
+    case KING:
+      targets = attacksKing(from);
+      break;
+
+    default:
+      break;
+    }
+
+    targets &= ~pos->occupancy[color];
+    targets &= ~enemyKing;
+
+    while (targets != 0) {
+      const int to = popSquare(&targets);
+      const uint8_t flags = (pos->occupancy[enemy] & squareBB(to)) != 0 ? MOVE_FLAG_CAPTURE : 0;
+
+      if (!appendMove(list, from, to, MOVE_NO_PROMOTION, flags))
+        return false;
+    }
+  }
+  return true;
+}
+bool movegenGeneratePseudoLegal(const Position *pos, MoveList *list) {
+  if (list == NULL)
+    return false;
+  list->count = 0;
+
+  if (pos == NULL || (pos->sideToMove != WHITE && pos->sideToMove != BLACK))
+    return false;
+
+  attacksInit();
+
+  const Color color = pos->sideToMove;
+
+  if (!generatePawnMoves(pos, list, color))
+    goto overflow;
+  if (!generatePieceMoves(pos, list, color, KNIGHT))
+    goto overflow;
+  if (!generatePieceMoves(pos, list, color, BISHOP))
+    goto overflow;
+  if (!generatePieceMoves(pos, list, color, ROOK))
+    goto overflow;
+  if (!generatePieceMoves(pos, list, color, QUEEN))
+    goto overflow;
+  if (!generatePieceMoves(pos, list, color, KING))
+    goto overflow;
+  if (!generateCastlingMoves(pos, list, color))
+    goto overflow;
+
+  return true;
+
+overflow:
+  list->count = 0;
+  return false;
+}
