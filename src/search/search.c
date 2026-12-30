@@ -90,17 +90,6 @@ static int scoreFromTable(int score, int ply) {
   return score;
 }
 
-static int findPieceAt(const Position *pos, Color color, int square) {
-  const BitBoard mask = squareBB(square);
-
-  for (int piece = PAWN; piece <= KING; ++piece) {
-    if ((pos->pieces[color][piece] & mask) != 0)
-      return piece;
-  }
-
-  return -1;
-}
-
 static bool isQuietMove(Move move) {
   const uint8_t flags = moveFlags(move);
   return (flags & MOVE_FLAG_CAPTURE) == 0 &&
@@ -516,9 +505,25 @@ static bool negamax(Position *pos, int depth, int alpha, int beta, int ply,
       return false;
 
     int childScore = 0;
+    bool success;
 
-    const bool success = negamax(pos, depth - 1, -beta, -alpha, ply + 1,
-                                 MOVE_NONE, context, NULL, &childScore);
+    if (i == 0) {
+      success = negamax(pos, depth - 1, -beta, -alpha, ply + 1, MOVE_NONE,
+                        context, NULL, &childScore);
+    } else {
+      success = negamax(pos, depth - 1, -alpha - 1, -alpha, ply + 1, MOVE_NONE,
+                        context, NULL, &childScore);
+
+      if (success) {
+        const int nullWindowScore = -childScore;
+
+        if (nullWindowScore > alpha && nullWindowScore < beta) {
+
+          success = negamax(pos, depth - 1, -beta, -alpha, ply + 1, MOVE_NONE,
+                            context, NULL, &childScore);
+        }
+      }
+    }
 
     positionUnmakeMove(pos, move, &undo);
 
