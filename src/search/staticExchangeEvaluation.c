@@ -12,7 +12,7 @@ static Color oppositeColor(Color color) {
 static int firstSquare(BitBoard bits) {
   for (int square = 0; square < 64; ++square) {
     if ((bits & squareBB(square)) != 0)
-      return false;
+      return square;
   }
 
   return NO_SQUARE;

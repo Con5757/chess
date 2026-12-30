@@ -28,6 +28,16 @@ static bool positionsEqual(const Position *a, const Position *b) {
          a->castlingRights == b->castlingRights && a->epSquare == b->epSquare;
 }
 
+static void testRecaptureChain(void) {
+  Position pos;
+
+  CHECK(positionFromFen(&pos, "3r2k1/8/8/3p4/2P1Q3/8/8/4K3 w - - 0 1"));
+
+  const Move move = moveCreate(28, 35, MOVE_NO_PROMOTION, MOVE_FLAG_CAPTURE);
+
+  CHECK(staticExchangeEvaluation(&pos, move) == -300);
+}
+
 static void testSafeCapture(void) {
   Position pos;
   Position original;
@@ -89,6 +99,7 @@ int main(void) {
   testLosingCapture();
   testEnPassant();
   testPromotionCapture();
+  testRecaptureChain();
   testQuietMove();
 
   if (failures != 0) {
