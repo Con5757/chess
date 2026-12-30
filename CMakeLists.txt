@@ -29,6 +29,7 @@ add_library(chessEngine STATIC
     src/perft/perft.c
     src/evaluation/evaluation.c
     src/search/search.c
+    src/search/staticExchangeEvaluation.c
     src/search/transpositionTable.c
 )
 
@@ -135,5 +136,16 @@ if(BUILD_TESTING)
     target_link_libraries(searchTests PRIVATE chessEngine)
     enable_project_warnings(searchTests)
     add_test(NAME searchTests COMMAND searchTests)
+
+    add_executable(staticExchangeEvaluationTests
+        tests/staticExchangeEvaluationTests.c
+    )
+
+    target_link_libraries(staticExchangeEvaluationTests PRIVATE chessEngine)
+    enable_project_warnings(staticExchangeEvaluationTests)
+    add_test(
+        NAME staticExchangeEvaluationTests
+        COMMAND staticExchangeEvaluationTests
+    )
 
 endif()

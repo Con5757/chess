@@ -2,6 +2,7 @@
 
 #include "search.h"
 
+#include "staticExchangeEvaluation.h"
 #include "transpositionTable.h"
 
 #include "../attacks/attacks.h"
@@ -142,27 +143,25 @@ static int moveOrderingScore(const Position *pos, Move move, Move preferredMove,
   const int from = moveFrom(move);
   const int to = moveTo(move);
   const Color color = pos->sideToMove;
-  const Color enemy = color == WHITE ? BLACK : WHITE;
-  const int attacker = findPieceAt(pos, color, from);
   const uint8_t flags = moveFlags(move);
 
   int score = 0;
+
   if ((flags & MOVE_FLAG_CAPTURE) != 0) {
-    int victim;
+    const int exchangeScore = staticExchangeEvaluation(pos, move);
 
-    if ((flags & MOVE_FLAG_EN_PASSANT) != 0)
-      victim = PAWN;
+    if (exchangeScore >= 0)
+      score += 10000 + exchangeScore;
     else
-      victim = findPieceAt(pos, enemy, to);
-
-    if (victim >= PAWN && victim <= KING && attacker >= PAWN &&
-        attacker <= KING)
-      score += 10000 + orderingValues[victim] * 10 - orderingValues[attacker];
+      score += exchangeScore;
   }
 
   const int promotion = movePromotionPiece(move);
-  if (promotion != MOVE_NO_PROMOTION)
+
+  if (promotion != MOVE_NO_PROMOTION && (flags & MOVE_FLAG_CAPTURE) == 0) {
     score += 8000 + orderingValues[promotion];
+  }
+
   if ((flags & MOVE_FLAG_CASTLING) != 0)
     score += 40;
 
