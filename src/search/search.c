@@ -336,6 +336,7 @@ static bool quiescence(Position *pos, int alpha, int beta, int ply,
         return false;
 
       const int score = -evaluationEvaluate(pos);
+      positionUnmakeMove(pos, move, &undo);
 
       if (score > bestScore)
         bestScore = score;
@@ -370,7 +371,7 @@ static bool quiescence(Position *pos, int alpha, int beta, int ply,
       tacticalMoves.moves[tacticalMoves.count++] = move;
   }
 
-  orderMoves(pos, &legalMoves, orderingMove, context, ply);
+  orderMoves(pos, &tacticalMoves, MOVE_NONE, context, ply);
 
   for (size_t i = 0; i < tacticalMoves.count; ++i) {
     const Move move = tacticalMoves.moves[i];
@@ -502,7 +503,7 @@ static bool negamax(Position *pos, int depth, int alpha, int beta, int ply,
   const Move orderingMove =
       preferredMove != MOVE_NONE ? preferredMove : tableMove;
 
-  orderMoves(pos, &tacticalMoves, MOVE_NONE, context, ply);
+  orderMoves(pos, &legalMoves, orderingMove, context, ply);
 
   int bestScore = -SEARCH_INFINITY;
   Move bestMove = MOVE_NONE;
