@@ -54,6 +54,8 @@ static void testStartingPositionSearch(void) {
   CHECK(result.bestMove != MOVE_NONE);
   CHECK(result.depth == 3);
   CHECK(result.nodes > 0);
+  CHECK(result.qnodes > 0);
+  CHECK(result.nodes >= result.qnodes);
 
   CHECK(movegenGenerateLegal(&pos, &legalMoves));
   CHECK(hasMove(&legalMoves, result.bestMove));
@@ -123,6 +125,25 @@ static void testTranspositionTableReuse(void) {
   CHECK(hasMove(&legalMoves, second.bestMove));
 }
 
+static void testFindsFreeQueenCapture(void) {
+  Position pos;
+  Position original;
+  SearchResult result;
+
+  CHECK(positionFromFen(&pos, "4k3/8/8/3q4/4P3/8/8/4K3 w - - 0 1"));
+
+  original = pos;
+
+  CHECK(searchFindBestMove(&pos, 2, &result));
+
+  CHECK(result.bestMove != MOVE_NONE);
+
+  CHECK(moveFrom(result.bestMove) == 28);
+  CHECK(moveTo(result.bestMove) == 35);
+
+  CHECK(positionsEqual(&pos, &original));
+}
+
 static void testInvalidArguments(void) {
   Position pos;
   SearchResult result;
@@ -141,6 +162,7 @@ int main(void) {
   testCheckmatePosition();
   testStalematePosition();
   testTranspositionTableReuse();
+  testFindsFreeQueenCapture();
   testInvalidArguments();
 
   if (failures != 0) {

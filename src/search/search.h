@@ -25,6 +25,7 @@ typedef struct {
   int score;
   unsigned int depth;
   uint64_t nodes;
+  uint64_t qnodes;
   uint64_t elapsedMs;
   uint64_t ttHits;
   uint64_t ttCutoffs;

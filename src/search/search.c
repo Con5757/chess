@@ -45,14 +45,21 @@ static uint64_t getTimeMs(void) {
 
 #endif
 
+#define SEARCH_MAX_QPLY 32
+#define HISTORY_MAX_SCORE 4096
+
 typedef struct {
   uint64_t nodes;
+  uint64_t qnodes;
   uint64_t ttHits;
   uint64_t ttCutoffs;
 
   uint64_t startTimeMs;
   uint64_t softTimeMs;
   uint64_t hardTimeMs;
+
+  Move killerMoves[SEARCH_MAX_DEPTH][2];
+  int history[2][64][64];
 
   atomic_bool *stopRequested;
   bool stopped;
@@ -93,22 +100,53 @@ static int findPieceAt(const Position *pos, Color color, int square) {
   return -1;
 }
 
-static int moveOrderingScore(const Position *pos, Move move,
-                             Move preferredMove) {
+static bool isQuietMove(Move move) {
+  const uint8_t flags = moveFlags(move);
+  return (flags & MOVE_FLAG_CAPTURE) == 0 &&
+         movePromotionPiece(move) == MOVE_NO_PROMOTION;
+}
+
+static void recordKillerMove(SearchContext *context, int ply, Move move) {
+  if (context == NULL || !isQuietMove(move) || ply < 0 ||
+      ply >= SEARCH_MAX_DEPTH)
+    return;
+  if (context->killerMoves[ply][0] == move)
+    return;
+
+  context->killerMoves[ply][1] = context->killerMoves[ply][0];
+  context->killerMoves[ply][0] = move;
+}
+
+static void updateHistoryScore(SearchContext *context, Color color, Move move,
+                               int depth) {
+  if (context == NULL || color < WHITE || color > BLACK || !isQuietMove(move) ||
+      depth <= 0)
+    return;
+
+  const int from = moveFrom(move);
+  const int to = moveTo(move);
+  int *score = &context->history[color][from][to];
+
+  int bonus = depth * depth;
+  if (bonus > HISTORY_MAX_SCORE)
+    bonus = HISTORY_MAX_SCORE;
+
+  *score += bonus - (*score * bonus) / HISTORY_MAX_SCORE;
+}
+
+static int moveOrderingScore(const Position *pos, Move move, Move preferredMove,
+                             const SearchContext *context, int ply) {
   if (move == preferredMove && move != MOVE_NONE)
     return 1000000;
 
   const int from = moveFrom(move);
   const int to = moveTo(move);
-
   const Color color = pos->sideToMove;
   const Color enemy = color == WHITE ? BLACK : WHITE;
-
   const int attacker = findPieceAt(pos, color, from);
   const uint8_t flags = moveFlags(move);
 
   int score = 0;
-
   if ((flags & MOVE_FLAG_CAPTURE) != 0) {
     int victim;
 
@@ -118,31 +156,42 @@ static int moveOrderingScore(const Position *pos, Move move,
       victim = findPieceAt(pos, enemy, to);
 
     if (victim >= PAWN && victim <= KING && attacker >= PAWN &&
-        attacker <= KING) {
+        attacker <= KING)
       score += 10000 + orderingValues[victim] * 10 - orderingValues[attacker];
-    }
   }
 
   const int promotion = movePromotionPiece(move);
-
   if (promotion != MOVE_NO_PROMOTION)
     score += 8000 + orderingValues[promotion];
-
   if ((flags & MOVE_FLAG_CASTLING) != 0)
     score += 40;
+
+  if (isQuietMove(move)) {
+    if (ply >= 0 && ply < SEARCH_MAX_DEPTH) {
+      if (context->killerMoves[ply][0] == move)
+        return 9000;
+
+      if (context->killerMoves[ply][1] == move)
+        return 8000;
+    }
+
+    score += context->history[color][from][to];
+  }
 
   return score;
 }
 
-static void orderMoves(const Position *pos, MoveList *moves,
-                       Move preferredMove) {
+static void orderMoves(const Position *pos, MoveList *moves, Move preferredMove,
+                       const SearchContext *context, int ply) {
   for (size_t i = 0; i < moves->count; ++i) {
     size_t bestIndex = i;
 
-    int bestScore = moveOrderingScore(pos, moves->moves[i], preferredMove);
+    int bestScore =
+        moveOrderingScore(pos, moves->moves[i], preferredMove, context, ply);
 
     for (size_t j = i + 1; j < moves->count; ++j) {
-      const int score = moveOrderingScore(pos, moves->moves[j], preferredMove);
+      const int score =
+          moveOrderingScore(pos, moves->moves[j], preferredMove, context, ply);
 
       if (score > bestScore) {
         bestScore = score;
@@ -247,6 +296,112 @@ static bool shouldStop(SearchContext *context) {
   return false;
 }
 
+static bool quiescence(Position *pos, int alpha, int beta, int ply,
+                       unsigned int qply, SearchContext *context,
+                       int *scoreOut) {
+  if (shouldStop(context))
+    return false;
+  if (context->nodes == UINT64_MAX || context->qnodes == UINT64_MAX)
+    return false;
+
+  ++context->nodes;
+  ++context->qnodes;
+
+  MoveList legalMoves;
+  if (!movegenGenerateLegal(pos, &legalMoves))
+    return false;
+
+  const bool inCheck = positionIsInCheck(pos, pos->sideToMove);
+  if (legalMoves.count == 0) {
+    if (inCheck)
+      *scoreOut = -SEARCH_MATE_SCORE + ply;
+    else
+      *scoreOut = 0;
+
+    return true;
+  }
+
+  if (qply >= SEARCH_MAX_QPLY) {
+    if (!inCheck) {
+      *scoreOut = evaluationEvaluate(pos);
+      return true;
+    }
+
+    int bestScore = -SEARCH_INFINITY;
+    for (size_t i = 0; i < legalMoves.count; ++i) {
+      const Move move = legalMoves.moves[i];
+      MoveUndo undo;
+
+      if (!positionMakeMove(pos, move, &undo))
+        return false;
+
+      const int score = -evaluationEvaluate(pos);
+
+      if (score > bestScore)
+        bestScore = score;
+    }
+
+    *scoreOut = bestScore;
+    return true;
+  }
+
+  int bestScore = -SEARCH_INFINITY;
+  if (!inCheck) {
+    const int standPat = evaluationEvaluate(pos);
+
+    bestScore = standPat;
+    if (standPat >= beta) {
+      *scoreOut = standPat;
+      return true;
+    }
+    if (standPat > alpha)
+      alpha = standPat;
+  }
+
+  MoveList tacticalMoves = {0};
+
+  for (size_t i = 0; i < legalMoves.count; ++i) {
+    const Move move = legalMoves.moves[i];
+    const uint8_t flags = moveFlags(move);
+    const bool isCapture = (flags & MOVE_FLAG_CAPTURE) != 0;
+    const bool isPromotion = movePromotionPiece(move) != MOVE_NO_PROMOTION;
+
+    if (inCheck || isCapture || isPromotion)
+      tacticalMoves.moves[tacticalMoves.count++] = move;
+  }
+
+  orderMoves(pos, &legalMoves, orderingMove, context, ply);
+
+  for (size_t i = 0; i < tacticalMoves.count; ++i) {
+    const Move move = tacticalMoves.moves[i];
+    MoveUndo undo;
+
+    if (!positionMakeMove(pos, move, &undo))
+      return false;
+
+    int childScore = 0;
+    const bool success =
+        quiescence(pos, -beta, -alpha, ply + 1, qply + 1, context, &childScore);
+    positionUnmakeMove(pos, move, &undo);
+
+    if (!success)
+      return false;
+
+    const int score = -childScore;
+    if (score > bestScore)
+      bestScore = score;
+    if (score > alpha)
+      alpha = score;
+    if (alpha >= beta) {
+      *scoreOut = bestScore;
+      return true;
+    }
+  }
+
+  *scoreOut = bestScore;
+  return true;
+}
+
 static bool negamax(Position *pos, int depth, int alpha, int beta, int ply,
                     Move preferredMove, SearchContext *context,
                     Move *bestMoveOut, int *scoreOut) {
@@ -336,12 +491,7 @@ static bool negamax(Position *pos, int depth, int alpha, int beta, int ply,
   }
 
   if (depth == 0) {
-    *scoreOut = evaluationEvaluate(pos);
-
-    transpositionTableStore(key, depth, scoreToTable(*scoreOut, ply),
-                            TT_BOUND_EXACT, MOVE_NONE);
-
-    return true;
+    return quiescence(pos, alpha, beta, ply, 0, context, scoreOut);
   }
 
   if (alpha >= beta) {
@@ -352,7 +502,7 @@ static bool negamax(Position *pos, int depth, int alpha, int beta, int ply,
   const Move orderingMove =
       preferredMove != MOVE_NONE ? preferredMove : tableMove;
 
-  orderMoves(pos, &legalMoves, orderingMove);
+  orderMoves(pos, &tacticalMoves, MOVE_NONE, context, ply);
 
   int bestScore = -SEARCH_INFINITY;
   Move bestMove = MOVE_NONE;
@@ -385,8 +535,15 @@ static bool negamax(Position *pos, int depth, int alpha, int beta, int ply,
     if (score > alpha)
       alpha = score;
 
-    if (alpha >= beta)
+    if (alpha >= beta) {
+      if (isQuietMove(move)) {
+        recordKillerMove(context, ply, move);
+
+        updateHistoryScore(context, pos->sideToMove, move, depth);
+      }
+
       break;
+    }
   }
 
   *scoreOut = bestScore;
@@ -486,6 +643,7 @@ bool searchFindBestMoveWithLimits(const Position *pos,
   }
 
   result->nodes = context.nodes;
+  result->qnodes = context.qnodes;
   result->ttHits = context.ttHits;
   result->ttCutoffs = context.ttCutoffs;
   result->elapsedMs = getTimeMs() - context.startTimeMs;

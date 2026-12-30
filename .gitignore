@@ -2,6 +2,9 @@
 /cmake-build-*/
 /out/
 
+.vscode/
+.vs/
+
 *.o
 *.obj
 *.a

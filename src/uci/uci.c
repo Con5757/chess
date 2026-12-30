@@ -276,9 +276,10 @@ static void printSearchResult(const SearchResult *result) {
          result->score, (unsigned long long)result->nodes,
          (unsigned long long)result->elapsedMs);
 
-  printf("info string tt_hits %llu tt_cutoffs %llu\n",
+  printf("info string tt_hits %llu tt_cutoffs %llu qnodes %llu\n",
          (unsigned long long)result->ttHits,
-         (unsigned long long)result->ttCutoffs);
+         (unsigned long long)result->ttCutoffs,
+         (unsigned long long)result->qnodes);
 
   printBestMove(result->bestMove);
 }
