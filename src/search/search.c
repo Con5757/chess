@@ -677,26 +677,26 @@ static bool negamax(Position *pos, int depth, int alpha, int beta, int ply,
 
       break;
     }
-
-    *scoreOut = bestScore;
-
-    if (bestMoveOut != NULL)
-      *bestMoveOut = bestMove;
-
-    TTBound bound;
-
-    if (bestScore <= originalAlpha)
-      bound = TT_BOUND_UPPER;
-    else if (bestScore >= originalBeta)
-      bound = TT_BOUND_LOWER;
-    else
-      bound = TT_BOUND_EXACT;
-
-    transpositionTableStore(key, depth, scoreToTable(bestScore, ply), bound,
-                            bestMove);
-
-    return true;
   }
+
+  *scoreOut = bestScore;
+
+  if (bestMoveOut != NULL)
+    *bestMoveOut = bestMove;
+
+  TTBound bound;
+
+  if (bestScore <= originalAlpha)
+    bound = TT_BOUND_UPPER;
+  else if (bestScore >= originalBeta)
+    bound = TT_BOUND_LOWER;
+  else
+    bound = TT_BOUND_EXACT;
+
+  transpositionTableStore(key, depth, scoreToTable(bestScore, ply), bound,
+                          bestMove);
+
+  return true;
 }
 
 bool searchFindBestMoveWithLimits(const Position *pos,
