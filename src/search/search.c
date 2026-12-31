@@ -49,12 +49,21 @@ static uint64_t getTimeMs(void) {
 #define SEARCH_MAX_QPLY 32
 #define HISTORY_MAX_SCORE 4096
 #define SEARCH_INITIAL_ASPIRATION_WINDOW 50
+#define SEARCH_NULL_MOVE_MIN_DEPTH 3
+#define SEARCH_LMR_MIN_DEPTH 3
+#define SEARCH_LMR_MIN_MOVE_INDEX 3
+#define SEARCH_LMR_HISTORY_THRESHOLD 400
 
 typedef struct {
   uint64_t nodes;
   uint64_t qnodes;
   uint64_t ttHits;
   uint64_t ttCutoffs;
+
+  uint64_t nullMoveAttempts;
+  uint64_t nullMoveCutoffs;
+  uint64_t lmrReductions;
+  uint64_t lmrResearches;
 
   uint64_t startTimeMs;
   uint64_t softTimeMs;
@@ -70,11 +79,9 @@ typedef struct {
 static const int orderingValues[6] = {100, 320, 330, 500, 900, 20000};
 
 void searchClearTranspositionTable(void) { transpositionTableClear(); }
-
 static int scoreToTable(int score, int ply) {
   if (score >= SEARCH_MATE_SCORE - SEARCH_MAX_DEPTH)
     return score + ply;
-
   if (score <= -SEARCH_MATE_SCORE + SEARCH_MAX_DEPTH)
     return score - ply;
 
@@ -90,13 +97,38 @@ static int scoreFromTable(int score, int ply) {
 
   return score;
 }
+static Color oppositeColor(Color color) {
+  return color = WHITE ? BLACK : WHITE;
+}
+static bool hasNonPawnMaterial(const Position *pos, Color color) {
+  return (pos->pieces[color][KNIGHT] | pos->pieces[color][BISHOP] |
+          pos->pieces[color][ROOK] | pos->pieces[color][QUEEN]) != 0;
+}
+static Position createNullMovePosition(const Position *pos) {
+  Position nullPosition = *pos;
+  const Color movingColor = pos->sideToMove;
+  nullPosition.sideToMove = oppositeColor(movingColor);
+  nullPosition.epSquare = NO_SQUARE;
 
+  if (nullPosition.halfmoveClock < UINT32_MAX)
+    ++nullPosition.halfmoveClock;
+  if (movingColor == BLACK && nullPosition.fullmoveNumber < UINT32_MAX)
+    ++nullPosition.fullmoveNumber;
+
+  return nullPosition;
+}
+static bool isKillerMove(const SearchContext *context, int ply, Move move) {
+  if (context == NULL || ply < 0 || ply >= SEARCH_MAX_DEPTH)
+    return false;
+
+  return context->killerMoves[ply][0] == move ||
+         context->killerMoves[ply][1] == move;
+}
 static bool isQuietMove(Move move) {
   const uint8_t flags = moveFlags(move);
   return (flags & MOVE_FLAG_CAPTURE) == 0 &&
          movePromotionPiece(move) == MOVE_NO_PROMOTION;
 }
-
 static void recordKillerMove(SearchContext *context, int ply, Move move) {
   if (context == NULL || !isQuietMove(move) || ply < 0 ||
       ply >= SEARCH_MAX_DEPTH)
@@ -107,7 +139,6 @@ static void recordKillerMove(SearchContext *context, int ply, Move move) {
   context->killerMoves[ply][1] = context->killerMoves[ply][0];
   context->killerMoves[ply][0] = move;
 }
-
 static void updateHistoryScore(SearchContext *context, Color color, Move move,
                                int depth) {
   if (context == NULL || color < WHITE || color > BLACK || !isQuietMove(move) ||
@@ -124,7 +155,6 @@ static void updateHistoryScore(SearchContext *context, Color color, Move move,
 
   *score += bonus - (*score * bonus) / HISTORY_MAX_SCORE;
 }
-
 static int moveOrderingScore(const Position *pos, Move move, Move preferredMove,
                              const SearchContext *context, int ply) {
   if (move == preferredMove && move != MOVE_NONE)
@@ -169,7 +199,6 @@ static int moveOrderingScore(const Position *pos, Move move, Move preferredMove,
 
   return score;
 }
-
 static void orderMoves(const Position *pos, MoveList *moves, Move preferredMove,
                        const SearchContext *context, int ply) {
   for (size_t i = 0; i < moves->count; ++i) {
@@ -195,7 +224,6 @@ static void orderMoves(const Position *pos, MoveList *moves, Move preferredMove,
     }
   }
 }
-
 static void calculateTimeLimits(const SearchLimits *limits,
                                 SearchContext *context) {
   if (limits->moveTimeMs > 0) {
@@ -265,7 +293,6 @@ static void calculateTimeLimits(const SearchLimits *limits,
   context->softTimeMs = budget;
   context->hardTimeMs = hard;
 }
-
 static bool shouldStop(SearchContext *context) {
   if (context->stopRequested != NULL &&
       atomic_load_explicit(context->stopRequested, memory_order_relaxed)) {
@@ -284,7 +311,6 @@ static bool shouldStop(SearchContext *context) {
 
   return false;
 }
-
 static bool quiescence(Position *pos, int alpha, int beta, int ply,
                        unsigned int qply, SearchContext *context,
                        int *scoreOut) {
@@ -391,7 +417,6 @@ static bool quiescence(Position *pos, int alpha, int beta, int ply,
   *scoreOut = bestScore;
   return true;
 }
-
 static bool negamax(Position *pos, int depth, int alpha, int beta, int ply,
                     Move preferredMove, SearchContext *context,
                     Move *bestMoveOut, int *scoreOut) {

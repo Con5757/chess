@@ -29,6 +29,11 @@ typedef struct {
   uint64_t elapsedMs;
   uint64_t ttHits;
   uint64_t ttCutoffs;
+
+  uint64_t nullMoveAttempts;
+  uint64_t nullMoveCutoffs;
+  uint64_t lmrReductions;
+  uint64_t lmrResearches;
 } SearchResult;
 
 bool searchFindBestMoveWithLimits(const Position *pos,
