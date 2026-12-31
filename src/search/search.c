@@ -659,48 +659,61 @@ bool searchFindBestMoveWithLimits(const Position *pos,
       if (alpha == -SEARCH_INFINITY && beta == SEARCH_INFINITY)
         break;
 
-      if (aspirationWindow < SEARCH_INFINITY) {
+      if (aspirationWindow < SEARCH_INFINITY / 2) {
         aspirationWindow *= 2;
 
-        if (aspirationWindow > SEARCH_INFINITY)
-          aspirationWindow = SEARCH_INFINITY;
+        alpha = result->score - aspirationWindow;
+        beta = result->score + aspirationWindow;
+
+        if (alpha < -SEARCH_INFINITY)
+          alpha = -SEARCH_INFINITY;
+
+        if (beta > SEARCH_INFINITY)
+          beta = SEARCH_INFINITY;
+      } else {
+        alpha = -SEARCH_INFINITY;
+        beta = SEARCH_INFINITY;
       }
 
-      alpha = result->score - aspirationWindow;
-      beta = result->score + aspirationWindow;
-
-      if (alpha < -SEARCH_INFINITY)
-        alpha = -SEARCH_INFINITY;
-
-      if (beta > SEARCH_INFINITY)
-        beta = SEARCH_INFINITY;
+      if (aspirationWindow > SEARCH_INFINITY)
+        aspirationWindow = SEARCH_INFINITY;
     }
 
-    if (context.stopped)
-      break;
+    alpha = result->score - aspirationWindow;
+    beta = result->score + aspirationWindow;
 
-    result->bestMove = currentBestMove;
-    result->score = currentScore;
-    result->depth = currentDepth;
+    if (alpha < -SEARCH_INFINITY)
+      alpha = -SEARCH_INFINITY;
 
-    previousBestMove = currentBestMove;
-
-    const uint64_t elapsed = getTimeMs() - context.startTimeMs;
-
-    if (context.softTimeMs > 0 && elapsed >= context.softTimeMs)
-      break;
-
-    if (currentBestMove == MOVE_NONE)
-      break;
+    if (beta > SEARCH_INFINITY)
+      beta = SEARCH_INFINITY;
   }
 
-  result->nodes = context.nodes;
-  result->qnodes = context.qnodes;
-  result->ttHits = context.ttHits;
-  result->ttCutoffs = context.ttCutoffs;
-  result->elapsedMs = getTimeMs() - context.startTimeMs;
+  if (context.stopped)
+    break;
 
-  return true;
+  result->bestMove = currentBestMove;
+  result->score = currentScore;
+  result->depth = currentDepth;
+
+  previousBestMove = currentBestMove;
+
+  const uint64_t elapsed = getTimeMs() - context.startTimeMs;
+
+  if (context.softTimeMs > 0 && elapsed >= context.softTimeMs)
+    break;
+
+  if (currentBestMove == MOVE_NONE)
+    break;
+}
+
+result->nodes = context.nodes;
+result->qnodes = context.qnodes;
+result->ttHits = context.ttHits;
+result->ttCutoffs = context.ttCutoffs;
+result->elapsedMs = getTimeMs() - context.startTimeMs;
+
+return true;
 }
 bool searchFindBestMove(const Position *pos, unsigned int depth,
                         SearchResult *result) {
