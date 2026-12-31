@@ -48,6 +48,7 @@ static uint64_t getTimeMs(void) {
 
 #define SEARCH_MAX_QPLY 32
 #define HISTORY_MAX_SCORE 4096
+#define SEARCH_INITIAL_ASPIRATION_WINDOW 50
 
 typedef struct {
   uint64_t nodes;
@@ -623,14 +624,60 @@ bool searchFindBestMoveWithLimits(const Position *pos,
     Move currentBestMove = MOVE_NONE;
     int currentScore = 0;
 
-    if (!negamax(&working, (int)currentDepth, -SEARCH_INFINITY, SEARCH_INFINITY,
-                 0, previousBestMove, &context, &currentBestMove,
-                 &currentScore)) {
-      if (context.stopped)
+    int aspirationWindow = SEARCH_INITIAL_ASPIRATION_WINDOW;
+    int alpha = -SEARCH_INFINITY;
+    int beta = SEARCH_INFINITY;
+
+    /*
+     * Start with a narrow window from depth 2 onwards.
+     */
+    if (currentDepth > 1) {
+      alpha = result->score - aspirationWindow;
+      beta = result->score + aspirationWindow;
+
+      if (alpha < -SEARCH_INFINITY)
+        alpha = -SEARCH_INFINITY;
+
+      if (beta > SEARCH_INFINITY)
+        beta = SEARCH_INFINITY;
+    }
+
+    for (;;) {
+      currentBestMove = MOVE_NONE;
+      currentScore = 0;
+
+      if (!negamax(&working, (int)currentDepth, alpha, beta, 0,
+                   previousBestMove, &context, &currentBestMove,
+                   &currentScore)) {
+        if (context.stopped)
+          break;
+
+        return false;
+      }
+      if (currentScore > alpha && currentScore < beta)
+        break;
+      if (alpha == -SEARCH_INFINITY && beta == SEARCH_INFINITY)
         break;
 
-      return false;
+      if (aspirationWindow < SEARCH_INFINITY) {
+        aspirationWindow *= 2;
+
+        if (aspirationWindow > SEARCH_INFINITY)
+          aspirationWindow = SEARCH_INFINITY;
+      }
+
+      alpha = result->score - aspirationWindow;
+      beta = result->score + aspirationWindow;
+
+      if (alpha < -SEARCH_INFINITY)
+        alpha = -SEARCH_INFINITY;
+
+      if (beta > SEARCH_INFINITY)
+        beta = SEARCH_INFINITY;
     }
+
+    if (context.stopped)
+      break;
 
     result->bestMove = currentBestMove;
     result->score = currentScore;
