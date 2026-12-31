@@ -693,32 +693,13 @@ bool searchFindBestMoveWithLimits(const Position *pos,
     if (currentBestMove == MOVE_NONE)
       break;
   }
+  result->nodes = context.nodes;
+  result->qnodes = context.qnodes;
+  result->ttHits = context.ttHits;
+  result->ttCutoffs = context.ttCutoffs;
+  result->elapsedMs = getTimeMs() - context.startTimeMs;
 
-  if (context.stopped)
-    break;
-
-  result->bestMove = currentBestMove;
-  result->score = currentScore;
-  result->depth = currentDepth;
-
-  previousBestMove = currentBestMove;
-
-  const uint64_t elapsed = getTimeMs() - context.startTimeMs;
-
-  if (context.softTimeMs > 0 && elapsed >= context.softTimeMs)
-    break;
-
-  if (currentBestMove == MOVE_NONE)
-    break;
-}
-
-result->nodes = context.nodes;
-result->qnodes = context.qnodes;
-result->ttHits = context.ttHits;
-result->ttCutoffs = context.ttCutoffs;
-result->elapsedMs = getTimeMs() - context.startTimeMs;
-
-return true;
+  return true;
 }
 bool searchFindBestMove(const Position *pos, unsigned int depth,
                         SearchResult *result) {
