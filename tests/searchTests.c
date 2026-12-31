@@ -143,7 +143,37 @@ static void testFindsFreeQueenCapture(void) {
 
   CHECK(positionsEqual(&pos, &original));
 }
+static void testSelectiveSearchCounters(void) {
+  Position pos;
+  SearchResult result;
 
+  positionStart(&pos);
+
+  searchClearTranspositionTable();
+
+  CHECK(searchFindBestMove(&pos, 5, &result));
+
+  CHECK(result.bestMove != MOVE_NONE);
+  CHECK(result.depth == 5);
+
+  CHECK(result.nullMoveAttempts > 0);
+  CHECK(result.lmrReductions > 0);
+
+  CHECK(result.lmrResearches <= result.lmrReductions);
+}
+
+static void testNullMoveDisabledInPawnEndgame(void) {
+  Position pos;
+  SearchResult result;
+
+  CHECK(positionFromFen(&pos, "8/8/8/8/8/2k5/2p5/K7 w - - 0 1"));
+
+  searchClearTranspositionTable();
+
+  CHECK(searchFindBestMove(&pos, 5, &result));
+
+  CHECK(result.nullMoveAttempts == 0);
+}
 static void testInvalidArguments(void) {
   Position pos;
   SearchResult result;
@@ -163,6 +193,8 @@ int main(void) {
   testStalematePosition();
   testTranspositionTableReuse();
   testFindsFreeQueenCapture();
+  testSelectiveSearchCounters();
+  testNullMoveDisabledInPawnEndgame();
   testInvalidArguments();
 
   if (failures != 0) {

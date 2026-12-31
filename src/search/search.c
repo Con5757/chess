@@ -98,11 +98,15 @@ static int scoreFromTable(int score, int ply) {
   return score;
 }
 static Color oppositeColor(Color color) {
-  return color = WHITE ? BLACK : WHITE;
+  return color == WHITE ? BLACK : WHITE;
 }
-static bool hasNonPawnMaterial(const Position *pos, Color color) {
-  return (pos->pieces[color][KNIGHT] | pos->pieces[color][BISHOP] |
-          pos->pieces[color][ROOK] | pos->pieces[color][QUEEN]) != 0;
+static bool hasSufficientNonPawnMaterial(const Position *pos, Color color) {
+  const BitBoard majorPieces =
+      pos->pieces[color][ROOK] | pos->pieces[color][QUEEN];
+  const BitBoard minorPieces =
+      pos->pieces[color][KNIGHT] | pos->pieces[color][BISHOP];
+
+  return majorPieces != 0 || (minorPieces & (minorPieces - 1)) != 0;
 }
 static Position createNullMovePosition(const Position *pos) {
   Position nullPosition = *pos;
@@ -123,6 +127,18 @@ static bool isKillerMove(const SearchContext *context, int ply, Move move) {
 
   return context->killerMoves[ply][0] == move ||
          context->killerMoves[ply][1] == move;
+}
+static int calculateLateMoveReduction(int depth, size_t moveIndex) {
+  int reduction = 1;
+
+  if (depth >= 6 && moveIndex >= 6)
+    ++reduction;
+  if (depth >= 10 && moveIndex >= 12)
+    ++reduction;
+  if (reduction > depth - 2)
+    reduction = depth - 2;
+
+  return reduction;
 }
 static bool isQuietMove(Move move) {
   const uint8_t flags = moveFlags(move);
@@ -418,8 +434,8 @@ static bool quiescence(Position *pos, int alpha, int beta, int ply,
   return true;
 }
 static bool negamax(Position *pos, int depth, int alpha, int beta, int ply,
-                    Move preferredMove, SearchContext *context,
-                    Move *bestMoveOut, int *scoreOut) {
+                    bool allowNullMove, Move preferredMove,
+                    SearchContext *context, Move *bestMoveOut, int *scoreOut) {
   if (shouldStop(context))
     return false;
 
@@ -439,8 +455,10 @@ static bool negamax(Position *pos, int depth, int alpha, int beta, int ply,
   if (!movegenGenerateLegal(pos, &legalMoves))
     return false;
 
+  const bool inCheck = positionIsInCheck(pos, pos->sideToMove);
+
   if (legalMoves.count == 0) {
-    if (positionIsInCheck(pos, pos->sideToMove))
+    if (inCheck)
       *scoreOut = -SEARCH_MATE_SCORE + ply;
     else
       *scoreOut = 0;
@@ -460,10 +478,6 @@ static bool negamax(Position *pos, int depth, int alpha, int beta, int ply,
 
     const int tableScore = scoreFromTable(entry->score, ply);
 
-    /*
-     * Do not cut off the root. It must complete each
-     * iterative-deepening depth independently.
-     */
     if (ply > 0 && entry->depth >= depth) {
       if (entry->bound == TT_BOUND_EXACT) {
         *scoreOut = tableScore;
@@ -514,6 +528,64 @@ static bool negamax(Position *pos, int depth, int alpha, int beta, int ply,
     return true;
   }
 
+  const bool zeroWindow = beta - alpha == 1;
+
+  const bool outsideMateWindow = beta < SEARCH_MATE_SCORE - SEARCH_MAX_DEPTH &&
+                                 beta > -SEARCH_MATE_SCORE + SEARCH_MAX_DEPTH;
+
+  if (allowNullMove && ply > 0 && depth >= SEARCH_NULL_MOVE_MIN_DEPTH &&
+      zeroWindow && !inCheck && outsideMateWindow &&
+      hasSufficientNonPawnMaterial(pos, pos->sideToMove)) {
+
+    const int nullReduction = 2 + depth / 4;
+    const int nullDepth = depth - 1 - nullReduction;
+
+    if (nullDepth >= 0) {
+      Position nullPosition = createNullMovePosition(pos);
+
+      int nullChildScore = 0;
+
+      ++context->nullMoveAttempts;
+
+      const bool success =
+          negamax(&nullPosition, nullDepth, -beta, -beta + 1, ply + 1, false,
+                  MOVE_NONE, context, NULL, &nullChildScore);
+
+      if (!success)
+        return false;
+
+      const int nullScore = -nullChildScore;
+
+      if (nullScore >= beta) {
+        int cutoffScore = nullScore;
+        bool verified = true;
+
+        if (depth >= 6) {
+          int verificationScore = 0;
+
+          if (!negamax(pos, depth - nullReduction, beta - 1, beta, ply, false,
+                       MOVE_NONE, context, NULL, &verificationScore)) {
+            return false;
+          }
+
+          verified = verificationScore >= beta;
+          cutoffScore = verificationScore;
+        }
+
+        if (verified) {
+          ++context->nullMoveCutoffs;
+
+          *scoreOut = cutoffScore;
+
+          transpositionTableStore(key, depth, scoreToTable(cutoffScore, ply),
+                                  TT_BOUND_LOWER, tableMove);
+
+          return true;
+        }
+      }
+    }
+  }
+
   const Move orderingMove =
       preferredMove != MOVE_NONE ? preferredMove : tableMove;
 
@@ -525,28 +597,58 @@ static bool negamax(Position *pos, int depth, int alpha, int beta, int ply,
   for (size_t i = 0; i < legalMoves.count; ++i) {
     const Move move = legalMoves.moves[i];
 
+    const Color movingColor = pos->sideToMove;
+
     MoveUndo undo;
 
     if (!positionMakeMove(pos, move, &undo))
       return false;
 
+    int reduction = 0;
+
+    if (i >= SEARCH_LMR_MIN_MOVE_INDEX && depth >= SEARCH_LMR_MIN_DEPTH &&
+        !inCheck && isQuietMove(move) && move != orderingMove &&
+        !isKillerMove(context, ply, move) &&
+        (moveFlags(move) & MOVE_FLAG_CASTLING) == 0) {
+
+      const int historyScore =
+          context->history[movingColor][moveFrom(move)][moveTo(move)];
+
+      const bool givesCheck = positionIsInCheck(pos, pos->sideToMove);
+
+      if (historyScore < SEARCH_LMR_HISTORY_THRESHOLD && !givesCheck) {
+
+        reduction = calculateLateMoveReduction(depth, i);
+
+        if (reduction > 0)
+          ++context->lmrReductions;
+      }
+    }
+
     int childScore = 0;
     bool success;
 
     if (i == 0) {
-      success = negamax(pos, depth - 1, -beta, -alpha, ply + 1, MOVE_NONE,
+      success = negamax(pos, depth - 1, -beta, -alpha, ply + 1, true, MOVE_NONE,
                         context, NULL, &childScore);
     } else {
-      success = negamax(pos, depth - 1, -alpha - 1, -alpha, ply + 1, MOVE_NONE,
-                        context, NULL, &childScore);
+      success = negamax(pos, depth - 1 - reduction, -alpha - 1, -alpha, ply + 1,
+                        true, MOVE_NONE, context, NULL, &childScore);
+      if (success && reduction > 0 && -childScore > alpha) {
+
+        ++context->lmrResearches;
+
+        success = negamax(pos, depth - 1, -alpha - 1, -alpha, ply + 1, true,
+                          MOVE_NONE, context, NULL, &childScore);
+      }
 
       if (success) {
         const int nullWindowScore = -childScore;
 
         if (nullWindowScore > alpha && nullWindowScore < beta) {
 
-          success = negamax(pos, depth - 1, -beta, -alpha, ply + 1, MOVE_NONE,
-                            context, NULL, &childScore);
+          success = negamax(pos, depth - 1, -beta, -alpha, ply + 1, true,
+                            MOVE_NONE, context, NULL, &childScore);
         }
       }
     }
@@ -570,31 +672,31 @@ static bool negamax(Position *pos, int depth, int alpha, int beta, int ply,
       if (isQuietMove(move)) {
         recordKillerMove(context, ply, move);
 
-        updateHistoryScore(context, pos->sideToMove, move, depth);
+        updateHistoryScore(context, movingColor, move, depth);
       }
 
       break;
     }
+
+    *scoreOut = bestScore;
+
+    if (bestMoveOut != NULL)
+      *bestMoveOut = bestMove;
+
+    TTBound bound;
+
+    if (bestScore <= originalAlpha)
+      bound = TT_BOUND_UPPER;
+    else if (bestScore >= originalBeta)
+      bound = TT_BOUND_LOWER;
+    else
+      bound = TT_BOUND_EXACT;
+
+    transpositionTableStore(key, depth, scoreToTable(bestScore, ply), bound,
+                            bestMove);
+
+    return true;
   }
-
-  *scoreOut = bestScore;
-
-  if (bestMoveOut != NULL)
-    *bestMoveOut = bestMove;
-
-  TTBound bound;
-
-  if (bestScore <= originalAlpha)
-    bound = TT_BOUND_UPPER;
-  else if (bestScore >= originalBeta)
-    bound = TT_BOUND_LOWER;
-  else
-    bound = TT_BOUND_EXACT;
-
-  transpositionTableStore(key, depth, scoreToTable(bestScore, ply), bound,
-                          bestMove);
-
-  return true;
 }
 
 bool searchFindBestMoveWithLimits(const Position *pos,
@@ -668,7 +770,7 @@ bool searchFindBestMoveWithLimits(const Position *pos,
       currentBestMove = MOVE_NONE;
       currentScore = 0;
 
-      if (!negamax(&working, (int)currentDepth, alpha, beta, 0,
+      if (!negamax(&working, (int)currentDepth, alpha, beta, 0, true,
                    previousBestMove, &context, &currentBestMove,
                    &currentScore)) {
         if (context.stopped)
@@ -722,6 +824,12 @@ bool searchFindBestMoveWithLimits(const Position *pos,
   result->qnodes = context.qnodes;
   result->ttHits = context.ttHits;
   result->ttCutoffs = context.ttCutoffs;
+
+  result->nullMoveAttempts = context.nullMoveAttempts;
+  result->nullMoveCutoffs = context.nullMoveCutoffs;
+  result->lmrReductions = context.lmrReductions;
+  result->lmrResearches = context.lmrResearches;
+
   result->elapsedMs = getTimeMs() - context.startTimeMs;
 
   return true;
