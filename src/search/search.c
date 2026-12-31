@@ -628,9 +628,6 @@ bool searchFindBestMoveWithLimits(const Position *pos,
     int alpha = -SEARCH_INFINITY;
     int beta = SEARCH_INFINITY;
 
-    /*
-     * Start with a narrow window from depth 2 onwards.
-     */
     if (currentDepth > 1) {
       alpha = result->score - aspirationWindow;
       beta = result->score + aspirationWindow;
@@ -654,39 +651,47 @@ bool searchFindBestMoveWithLimits(const Position *pos,
 
         return false;
       }
+
       if (currentScore > alpha && currentScore < beta)
         break;
+
       if (alpha == -SEARCH_INFINITY && beta == SEARCH_INFINITY)
         break;
 
       if (aspirationWindow < SEARCH_INFINITY / 2) {
         aspirationWindow *= 2;
-
-        alpha = result->score - aspirationWindow;
-        beta = result->score + aspirationWindow;
-
-        if (alpha < -SEARCH_INFINITY)
-          alpha = -SEARCH_INFINITY;
-
-        if (beta > SEARCH_INFINITY)
-          beta = SEARCH_INFINITY;
       } else {
         alpha = -SEARCH_INFINITY;
         beta = SEARCH_INFINITY;
+        continue;
       }
 
-      if (aspirationWindow > SEARCH_INFINITY)
-        aspirationWindow = SEARCH_INFINITY;
+      alpha = result->score - aspirationWindow;
+      beta = result->score + aspirationWindow;
+
+      if (alpha < -SEARCH_INFINITY)
+        alpha = -SEARCH_INFINITY;
+
+      if (beta > SEARCH_INFINITY)
+        beta = SEARCH_INFINITY;
     }
 
-    alpha = result->score - aspirationWindow;
-    beta = result->score + aspirationWindow;
+    if (context.stopped)
+      break;
 
-    if (alpha < -SEARCH_INFINITY)
-      alpha = -SEARCH_INFINITY;
+    result->bestMove = currentBestMove;
+    result->score = currentScore;
+    result->depth = currentDepth;
 
-    if (beta > SEARCH_INFINITY)
-      beta = SEARCH_INFINITY;
+    previousBestMove = currentBestMove;
+
+    const uint64_t elapsed = getTimeMs() - context.startTimeMs;
+
+    if (context.softTimeMs > 0 && elapsed >= context.softTimeMs)
+      break;
+
+    if (currentBestMove == MOVE_NONE)
+      break;
   }
 
   if (context.stopped)
